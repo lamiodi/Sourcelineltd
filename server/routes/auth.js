@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const db = require('../db');
+const { getJwtSecret } = require('../middleware/authMiddleware');
 
 // --- SEED ROUTE (DISABLED FOR SECURITY) ---
 // To use: Uncomment, restart server, run once, then re-comment immediately.
@@ -70,8 +71,7 @@ router.post(
         username: user.username,
       };
 
-      const jwtSecret = process.env.JWT_SECRET || 'sourceline_default_jwt_secret_2026';
-      const token = jwt.sign(payload, jwtSecret, { expiresIn: '24h' });
+      const token = jwt.sign(payload, getJwtSecret(), { expiresIn: '24h' });
 
       res.json({ token, user: { id: user.id, username: user.username } });
 

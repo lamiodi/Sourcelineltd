@@ -12,16 +12,16 @@ The website is a full-stack application designed to:
 
 ## Tech Stack
 
-- **Frontend:** React 19, Vite, Tailwind CSS
+- **Frontend:** React 18, Vite, Tailwind CSS
 - **Backend:** Node.js, Express
-- **Database:** PostgreSQL (Supabase)
-- **Authentication:** Supabase Auth / JWT
+- **Database:** PostgreSQL (Supabase, via the Supavisor pooler)
+- **Authentication:** JWT (bcrypt-hashed credentials in the `users` table)
 
 ## Prerequisites
 
 - Node.js (v18 or higher)
 - npm (v9 or higher)
-- A Supabase project (for Database and Auth)
+- A Supabase project (for the database)
 
 ## Setup Instructions
 
@@ -41,12 +41,10 @@ cd client
 npm install
 ```
 
-Create a `.env` file in `client/` based on `.env.example` (if available) or with the following:
+Create a `.env` file in `client/` based on `.env.example`:
 
 ```env
 VITE_API_URL=http://localhost:5000/api
-VITE_SUPABASE_URL=your_supabase_url
-VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
 ```
 
 ### 3. Server Setup
@@ -58,27 +56,29 @@ cd ../server
 npm install
 ```
 
-Create a `.env` file in `server/` with the following:
+Create a `.env` file in `server/` based on `.env.example`:
 
 ```env
 PORT=5000
-DATABASE_URL=postgresql://postgres:[PASSWORD]@[HOST]:[PORT]/postgres
-JWT_SECRET=your_jwt_secret_key
-EMAIL_SERVICE=gmail
-EMAIL_USER=your-email@gmail.com
-EMAIL_PASS=your-app-password
+DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres
+JWT_SECRET=<long-random-string>
+RESEND_API_KEY=<resend-api-key>
+RESEND_FROM_EMAIL=onboarding@resend.dev
+BOSS_EMAIL=<boss-email>
+CLIENT_URL=http://localhost:5173
 ```
+
+> In production, always set `JWT_SECRET`. Without it the server falls back to a
+> random per-boot secret and admin sessions will not survive restarts.
 
 ### 4. Database Setup
 
-The project includes a setup script to initialize the database tables.
+Tables are created automatically when the server starts. For a manual setup or
+seed data, use the scripts in `server/scripts/` (e.g. `setup_db.js`, `seed.js`).
 
-```bash
-cd server
-node setup_db.js
-```
-
-This will create the necessary tables: `users`, `services`, `projects`, `team_members`, `blog_posts`, `contacts`, and `subscribers`.
+To create the first admin on a fresh database, temporarily set
+`SEED_DEFAULT_ADMIN=true` (with `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD`),
+start the server once, then remove the variables.
 
 ## Running the Application
 
@@ -113,19 +113,22 @@ The client will be available at `http://localhost:5173` and the server at `http:
 ## API Endpoints
 
 ### Public
-- `GET /api/services` - List all services
 - `GET /api/projects` - List all projects
-- `GET /api/team` - List team members
+- `GET /api/projects/:id` - Single project
 - `GET /api/blog` - List blog posts
-- `POST /api/contact` - Submit contact form
+- `GET /api/team` - List team members
+- `POST /api/contact` - Submit contact form (honeypot-protected)
 - `POST /api/newsletter/subscribe` - Subscribe to newsletter
+- `POST /api/newsletter/unsubscribe` - Unsubscribe
+- `POST /api/field-transfer/upload` - Stage a CSV for a field data collector (size-capped, 1h TTL)
 
-### Protected (Admin)
+### Protected (Admin, Bearer JWT)
 - `POST /api/auth/login` - Admin login
-- `POST /api/services` - Add new service
-- `PUT /api/services/:id` - Update service
-- `DELETE /api/services/:id` - Delete service
-- (Similar endpoints for projects, team, blog)
+- `GET/POST/PUT/DELETE /api/projects` - Project CRUD (with image upload)
+- `GET/POST/PUT/DELETE /api/blog` - Blog CRUD
+- `GET/DELETE /api/contact`, `PUT /api/contact/:id/status` - Lead inbox + status
+- `GET/DELETE /api/newsletter` - Subscriber management
+- `GET/POST /api/daily-reports` - Daily field reports (cron email at 17:10 Mon-Fri)
 
 ## Deployment
 

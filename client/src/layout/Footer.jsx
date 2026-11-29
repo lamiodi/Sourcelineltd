@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { InstagramLogo, LinkedinLogo, TwitterLogo, EnvelopeSimple, Phone, MapPin, ArrowUpRight, CaretUp } from '@phosphor-icons/react';
+import { principal } from '../data';
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();
@@ -130,8 +131,13 @@ const Footer = () => {
                 </Link>
               </li>
               <li>
+                <Link to={principal.url} className="text-white/70 hover:text-primary transition-colors">
+                  Our CEO: {principal.name}
+                </Link>
+              </li>
+              <li>
                 <Link to="/portfolio" className="text-white/70 hover:text-primary transition-colors">
-                  Project Portfolio
+                  Projects
                 </Link>
               </li>
               <li>
@@ -198,9 +204,6 @@ const Footer = () => {
           </div>
 
           <div className="flex items-center gap-6">
-            <Link to="/terms" className="hover:text-white/70 transition-colors">
-              Terms
-            </Link>
             <Link to="/privacy" className="hover:text-white/70 transition-colors">
               Privacy Policy
             </Link>

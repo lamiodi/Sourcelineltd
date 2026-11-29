@@ -7,6 +7,22 @@ const crypto = require('crypto');
 // Value: { id, code, displayCode, filename, content, pointCount, fileSize, createdAt, expiresAt }
 const activeTransfers = new Map();
 
+// Abuse limits: this endpoint is public, so cap what one IP (or several) can
+// pin in RAM. Survey CSVs are a few KB; 2MB is generous. Concurrent cap keeps
+// total memory bounded (~100MB worst case on a 512MB instance).
+const MAX_CONTENT_BYTES = 2 * 1024 * 1024; // 2MB per transfer
+const MAX_ACTIVE_TRANSFERS = 50;
+
+// Drop expired entries and return how many slots remain
+function purgeExpired() {
+  const now = Date.now();
+  for (const [key, transfer] of activeTransfers.entries()) {
+    if (now >= transfer.expiresAt) {
+      activeTransfers.delete(key);
+    }
+  }
+}
+
 // Helper: Generate a unique, user-friendly 6-digit numerical transfer PIN
 function generateTransferPin() {
   for (let i = 0; i < 100; i++) {
@@ -20,12 +36,7 @@ function generateTransferPin() {
 
 // Auto-purge routine: run every 30 seconds to clean up expired files (> 1 hour)
 const purgeTimer = setInterval(() => {
-  const now = Date.now();
-  for (const [key, transfer] of activeTransfers.entries()) {
-    if (now >= transfer.expiresAt) {
-      activeTransfers.delete(key);
-    }
-  }
+  purgeExpired();
 }, 30 * 1000);
 if (purgeTimer.unref) {
   purgeTimer.unref();
@@ -42,6 +53,18 @@ router.post('/upload', (req, res) => {
 
     if (!content || typeof content !== 'string' || !content.trim()) {
       return res.status(400).json({ error: 'CSV file content is required.' });
+    }
+
+    const contentBytes = Buffer.byteLength(content, 'utf8');
+    if (contentBytes > MAX_CONTENT_BYTES) {
+      return res.status(413).json({
+        error: `File too large (${(contentBytes / 1024).toFixed(0)} KB). The field hub accepts CSV content up to ${MAX_CONTENT_BYTES / 1024} KB.`
+      });
+    }
+
+    purgeExpired();
+    if (activeTransfers.size >= MAX_ACTIVE_TRANSFERS) {
+      return res.status(503).json({ error: 'Field hub is at capacity. Please retry in a few minutes.' });
     }
 
     const safeName = (filename || jobName || 'Field_Survey_Points.csv').replace(/[^a-zA-Z0-9._-]/g, '_');

@@ -134,6 +134,9 @@ const Blog = () => {
     e.preventDefault();
     if (!email) return;
 
+    // Honeypot: bots autofill hidden fields; humans never see this input
+    const website = e.target.elements?.website?.value || '';
+
     setSubmitting(true);
     setMessage({ type: '', text: '' });
 
@@ -141,7 +144,7 @@ const Blog = () => {
       const res = await fetch(`${API_URL}/newsletter/subscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
+        body: JSON.stringify({ email, website })
       });
       const data = await res.json();
 
@@ -162,10 +165,7 @@ const Blog = () => {
 
   return (
     <main className="overflow-x-hidden w-full max-w-full font-sans">
-      <SEO
-        title="Blog & News"
-        description="Latest insights, tips, and industry news on land surveying, real estate, and property development in Nigeria."
-      />
+      <SEO />
 
       {/* ═══ CINEMATIC HERO ═══════════════════════════════════════ */}
       <section ref={heroRef} className="relative min-h-[70vh] flex items-center justify-center overflow-hidden bg-secondary">
@@ -403,6 +403,15 @@ const Blog = () => {
             Get the latest insights on surveying, geoinformatics, and property development delivered to your inbox.
           </p>
           <form className="nl-reveal flex flex-col sm:flex-row gap-3 max-w-md mx-auto" onSubmit={handleSubscribe}>
+            <input
+              type="text"
+              name="website"
+              defaultValue=""
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              className="hidden"
+            />
             <input
               type="email"
               placeholder="Your email address"

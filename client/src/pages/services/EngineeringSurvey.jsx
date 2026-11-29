@@ -88,15 +88,12 @@ const EngineeringSurvey = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title="Engineering Survey Services"
-        description="Precision engineering survey solutions for infrastructure and construction projects in Nigeria."
-      />
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-28 overflow-hidden bg-secondary">
         <div className="absolute inset-0">
-          <img src="/images/engineering_survey.png" alt="Engineering Survey"
+          <img src="/images/engineering_survey.png" alt="Engineering survey support on a construction project"
             className="w-full h-full object-cover opacity-15 animate-ken-burns" />
         </div>
         <div className="absolute inset-0 bg-gradient-to-br from-secondary via-secondary/95 to-secondary-light" />

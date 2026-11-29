@@ -3,6 +3,7 @@ import { Envelope as Mail, Phone, MapPin, Plus, InstagramLogo as Instagram, Arro
 import SEO from '../components/SEO';
 import useScrollReveal from '../hooks/useScrollReveal';
 import { API_URL } from '../config';
+import { contactFaqs } from '../data';
 
 /* useScrollReveal imported from shared hooks */
 
@@ -52,6 +53,10 @@ const Contact = () => {
 
     const reqId = generateReqId();
 
+    // Honeypot: bots autofill hidden fields; humans never see this input.
+    // Reply with a fake success so bots don't adapt, and drop the lead.
+    const website = e.target.elements?.website?.value || '';
+
     // 1. Submit lead asynchronously to backend API
     try {
       await fetch(`${API_URL}/contact`, {
@@ -64,11 +69,20 @@ const Contact = () => {
           serviceType: formData.serviceType,
           location: formData.location,
           landSize: formData.landSize,
+          website,
           message: `[Request ID: ${reqId}]\n${formData.message}`
         })
       });
     } catch (apiErr) {
       console.warn('[Contact] Backend submission note:', apiErr.message);
+    }
+
+    if (website) {
+      setSubmittedReq({ id: reqId, url: '' });
+      setSuccess(true);
+      setFormData({ name: '', email: '', phone: '', serviceType: '', location: '', landSize: '', message: '' });
+      setLoading(false);
+      return;
     }
 
     // 2. Format the WhatsApp message with Request ID
@@ -89,31 +103,9 @@ const Contact = () => {
     setLoading(false);
   };
 
-  const faqs = [
-    {
-      question: "How many years of experience does Sourceline have?",
-      answer: "We have over 10 years of experience delivering precision surveying and geoinformatics services across Nigeria."
-    },
-    {
-      question: "How big is your team?",
-      answer: "Our team consists of over 20 professionals, including a SURCON-registered surveyor, GIS specialists, survey technologists, and field engineers."
-    },
-    {
-      question: "Do you have case studies of past successful projects?",
-      answer: "Yes, please visit our Portfolio page to see detailed case studies of our residential, commercial, and infrastructure projects."
-    },
-    {
-      question: "Does Sourceline have a project minimum?",
-      answer: "We handle projects of all sizes, from single plot boundary surveys to large-scale engineering and mapping projects."
-    }
-  ];
-
   return (
     <div className="font-sans">
-      <SEO
-        title="Make an Enquiry | Sourceline Limited"
-        description="Request statutory land verification and cadastral survey consultation from Sourceline Limited. Practice supervised by Surv. Fajimi S. Adebayo (SURCON No. 5073, mnis). Office in Sangotedo, Lagos."
-      />
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-32 overflow-hidden bg-secondary">
@@ -163,6 +155,15 @@ const Contact = () => {
             </p>
 
             <form className="space-y-6" onSubmit={handleSubmit}>
+              <input
+                type="text"
+                name="website"
+                defaultValue=""
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="group">
                   <label htmlFor="name" className="block text-xs font-bold text-white/40 mb-2 uppercase tracking-wider group-focus-within:text-primary transition-colors">Full name</label>
@@ -198,7 +199,7 @@ const Contact = () => {
                     id="phone"
                     value={formData.phone}
                     onChange={handleChange}
-                    placeholder="(123) 456 - 789"
+                    placeholder="e.g. 0803 123 4567"
                     className="input-float"
                   />
                 </div>
@@ -410,7 +411,7 @@ const Contact = () => {
               <h2 className="text-4xl font-display font-bold text-white mt-2">Frequently<br /> asked questions</h2>
             </div>
             <div className="lg:w-2/3 space-y-4">
-              {faqs.map((faq, idx) => (
+              {contactFaqs.map((faq, idx) => (
                 <div key={idx} className={`border border-white/10 rounded-lg transition-colors ${openFaq === idx ? 'bg-white/10' : 'bg-white/5 hover:bg-white/10'}`}>
                   <button
                     onClick={() => toggleFaq(idx)}

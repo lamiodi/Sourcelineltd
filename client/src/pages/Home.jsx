@@ -8,7 +8,7 @@ import Process from '../components/process';
 import LogoStream from '../components/LogoStream';
 import useScrollReveal from '../hooks/useScrollReveal';
 import { API_URL } from '../config';
-import { projects as projectsData, services as servicesData, team as teamData } from '../data';
+import { principal, projects as projectsData, services as servicesData, team as teamData } from '../data';
 
 const iconMap = {
   Ruler, Map, Briefcase, FileText, Globe, Trees, Layers, ShieldCheck, HardHat, MapPin
@@ -47,7 +47,8 @@ const Home = () => {
         const response = await fetch(`${API_URL}/projects`);
         if (response.ok) {
           const data = await response.json();
-          setRecentProjects(data.slice(0, 4));
+          // Guard: an empty database must not leave the section on skeletons
+          setRecentProjects(Array.isArray(data) && data.length > 0 ? data.slice(0, 4) : projectsData.slice(0, 4));
         } else {
           setRecentProjects(projectsData.slice(0, 4)); // fallback to static
         }
@@ -157,11 +158,7 @@ const Home = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title="Home"
-        description="Sourceline Limited: Premier Land Surveying and Geoinformatics services in Nigeria. Accurate boundaries, engineering surveys, and digital mapping. SURCON registered."
-        keywords="land surveying, nigeria, geoinformatics, boundary survey, surcon, topography, lagos"
-      />
+      <SEO />
 
       {/* ─── HERO SECTION ──────────────────────────────────── */}
       <section className="relative min-h-[90vh] lg:min-h-screen flex items-center justify-center overflow-hidden bg-secondary">
@@ -768,13 +765,17 @@ const Home = () => {
               { name: 'Principal Surveyor', position: 'Lead Surveyor & CEO', image: '/images/IMG-20260113-WA0012.jpg.jpeg' },
               { name: 'GIS Specialist', position: 'Head of GIS & Mapping', image: '/images/IMG-20260113-WA0016.jpg.jpeg' },
               { name: 'Site Engineer', position: 'Field Operations Manager', image: '/images/IMG-20260129-WA0005.jpg.jpeg' }
-            ]).map((member, idx) => (
+            ]).map((member, idx) => {
+              // The CEO's card leads to his profile page; the rest to the team section.
+              const isPrincipal = member.name === principal.displayName;
+              const profilePath = isPrincipal ? principal.url : '/about#team';
+              return (
               <div key={idx} className="reveal group">
                 <div className="relative overflow-hidden rounded-2xl mb-5 aspect-[3/4]">
                   {member.image ? (
                     <img
                       src={member.image}
-                      alt={member.name}
+                      alt={`${member.name}, ${member.position}, Sourceline Limited`}
                       className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                       loading="lazy"
                     />
@@ -785,15 +786,20 @@ const Home = () => {
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-secondary/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                   <div className="absolute inset-0 flex items-end justify-center pb-6 opacity-0 group-hover:opacity-100 transition-all duration-500 translate-y-2 group-hover:translate-y-0">
-                    <Link to="/about#team" className="bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider shadow-primary-glow hover:bg-primary-dark transition-all">
-                      View Team
+                    <Link to={profilePath} className="bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider shadow-primary-glow hover:bg-primary-dark transition-all">
+                      {isPrincipal ? 'View Profile' : 'View Team'}
                     </Link>
                   </div>
                 </div>
-                <h3 className="text-xl font-display font-bold text-secondary">{member.name}</h3>
+                <h3 className="text-xl font-display font-bold text-secondary">
+                  {isPrincipal
+                    ? <Link to={profilePath} className="hover:text-primary transition-colors">{member.name}</Link>
+                    : member.name}
+                </h3>
                 <p className="text-sm text-primary font-semibold mt-1">{member.position}</p>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>

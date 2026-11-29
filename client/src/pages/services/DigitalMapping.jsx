@@ -88,15 +88,12 @@ const DigitalMapping = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title="Digital Mapping Services"
-        description="Precise digital mapping and GIS solutions for urban planning, property development, and engineering."
-      />
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-28 overflow-hidden bg-secondary">
         <div className="absolute inset-0">
-          <img src="/images/20260204_120452.jpg.jpeg" alt="Digital Mapping"
+          <img src="/images/20260204_120452.jpg.jpeg" alt="Aerial drone view of a development site in Lagos"
             className="w-full h-full object-cover opacity-15 animate-ken-burns" />
         </div>
         <div className="absolute inset-0 bg-gradient-to-br from-secondary via-secondary/95 to-secondary-light" />

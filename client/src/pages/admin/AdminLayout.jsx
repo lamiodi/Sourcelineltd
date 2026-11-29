@@ -8,7 +8,6 @@ import {
   List as Menu, 
   X, 
   ChatTeardropText,
-  FileText,
   Article,
   EnvelopeSimple
 } from '@phosphor-icons/react';
@@ -20,7 +19,22 @@ const AdminLayout = () => {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (!token) {
+
+    // A token that merely exists is not enough: check its exp claim so an
+    // expired session lands on the login page instead of raw 401 errors in
+    // every module.
+    const isTokenExpired = (t) => {
+      try {
+        const payload = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        return !payload.exp || payload.exp * 1000 <= Date.now();
+      } catch {
+        return true;
+      }
+    };
+
+    if (!token || isTokenExpired(token)) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
       navigate('/admin/login');
     }
   }, [navigate]);
@@ -29,7 +43,6 @@ const AdminLayout = () => {
     { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
     { name: 'Inquiries & Leads', href: '/admin/contacts', icon: ChatTeardropText },
     { name: 'Projects', href: '/admin/projects', icon: Briefcase },
-    { name: 'Quotations', href: '/admin/quotations', icon: FileText },
     { name: 'Blog Manager', href: '/admin/blog', icon: Article },
     { name: 'Subscribers', href: '/admin/subscribers', icon: EnvelopeSimple },
     { name: 'Daily Reports', href: '/admin/daily-reports', icon: Users },

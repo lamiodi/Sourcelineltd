@@ -5,7 +5,6 @@ import Preloader from './components/Preloader';
 import { 
   ChatTeardropText, 
   Briefcase, 
-  FileText, 
   Article, 
   EnvelopeSimple, 
   Users,
@@ -16,6 +15,7 @@ import './App.css';
 // Lazy-loaded routes to optimize production bundle size
 const Home = lazy(() => import('./pages/Home'));
 const About = lazy(() => import('./pages/About'));
+const Ceo = lazy(() => import('./pages/Ceo'));
 const Services = lazy(() => import('./pages/Services'));
 const ServiceDetail = lazy(() => import('./pages/ServiceDetail'));
 const LandSurveying = lazy(() => import('./pages/services/LandSurveying'));
@@ -28,11 +28,11 @@ const Contact = lazy(() => import('./pages/Contact'));
 const Blog = lazy(() => import('./pages/Blog'));
 const BlogDetail = lazy(() => import('./pages/BlogDetail'));
 const Privacy = lazy(() => import('./pages/Privacy'));
+const Unsubscribe = lazy(() => import('./pages/Unsubscribe'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
 const Login = lazy(() => import('./pages/admin/Login'));
 const PointConverter = lazy(() => import('./pages/PointConverter'));
-const QuotationBuilder = lazy(() => import('./pages/admin/QuotationBuilder'));
 const ProjectList = lazy(() => import('./pages/admin/ProjectList'));
 const ProjectForm = lazy(() => import('./pages/admin/ProjectForm'));
 const DailyReports = lazy(() => import('./pages/admin/DailyReports'));
@@ -64,6 +64,7 @@ function App() {
           }>
             <Route path="/" element={<Home />} />
             <Route path="/about" element={<About />} />
+            <Route path="/fajimi-adebayo-suraj" element={<Ceo />} />
             <Route path="/services" element={<Services />} />
             <Route path="/services/land-surveying" element={<LandSurveying />} />
             <Route path="/services/engineering-survey" element={<EngineeringSurvey />} />
@@ -76,6 +77,7 @@ function App() {
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<BlogDetail />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/unsubscribe" element={<Unsubscribe />} />
             
             {/* Lazy-loaded Point Converter */}
             <Route path="/point-converter" element={<PointConverter />} />
@@ -119,21 +121,10 @@ function App() {
                       <Briefcase className="h-5 w-5" />
                     </div>
                     <h3 className="text-base font-bold text-gray-900 group-hover:text-primary transition flex items-center justify-between">
-                      Portfolio Projects
+                      Projects
                       <ArrowRight className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
                     </h3>
                     <p className="mt-1 text-xs text-gray-500">Manage case studies, site photographs, and survey project records.</p>
-                  </Link>
-
-                  <Link to="/admin/quotations" className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 hover:border-primary/50 hover:shadow-md transition-all group">
-                    <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 group-hover:bg-amber-600 group-hover:text-white transition">
-                      <FileText className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-base font-bold text-gray-900 group-hover:text-primary transition flex items-center justify-between">
-                      Quotation Builder
-                      <ArrowRight className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </h3>
-                    <p className="mt-1 text-xs text-gray-500">Generate formal PDF quotations with tax calculations and bank details.</p>
                   </Link>
 
                   <Link to="/admin/blog" className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 hover:border-primary/50 hover:shadow-md transition-all group">
@@ -193,13 +184,6 @@ function App() {
             <Route path="projects/edit/:id" element={
               <Suspense fallback={<RouteLoading />}>
                 <ProjectForm />
-              </Suspense>
-            } />
-
-            {/* Quotations */}
-            <Route path="quotations" element={
-              <Suspense fallback={<RouteLoading />}>
-                <QuotationBuilder />
               </Suspense>
             } />
 

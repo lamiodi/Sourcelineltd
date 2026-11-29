@@ -1,28 +1,29 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { PencilSimple as Edit, Trash as Trash2, Plus, MapPin } from '@phosphor-icons/react';
+import { PencilSimple as Edit, Trash as Trash2, Plus, MapPin, ArrowsClockwise } from '@phosphor-icons/react';
 import { API_URL } from '../../config';
-import { projects as staticProjectsData } from '../../data';
 
 const ProjectList = () => {
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     fetchProjects();
   }, []);
 
+  // Only real database rows are managed here — static data.js projects are
+  // code-level content and cannot be edited or deleted through the admin.
   const fetchProjects = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const response = await fetch(`${API_URL}/projects`);
-      if (response.ok) {
-        const data = await response.json();
-        setProjects(Array.isArray(data) && data.length > 0 ? data : staticProjectsData);
-      } else {
-        setProjects(staticProjectsData);
-      }
-    } catch {
-      setProjects(staticProjectsData);
+      if (!response.ok) throw new Error('Failed to load projects from the server.');
+      const data = await response.json();
+      setProjects(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(err.message || 'Failed to load projects.');
     } finally {
       setLoading(false);
     }
@@ -61,6 +62,18 @@ const ProjectList = () => {
           <Plus className="h-5 w-5 mr-2" /> Add New Project
         </Link>
       </div>
+
+      {error && (
+        <div className="mb-6 bg-red-50 border border-red-200 text-red-700 rounded-md px-4 py-3 flex items-center justify-between gap-4">
+          <span className="text-sm">{error}</span>
+          <button
+            onClick={fetchProjects}
+            className="text-sm font-semibold text-red-700 hover:text-red-900 inline-flex items-center gap-1 shrink-0"
+          >
+            <ArrowsClockwise className="h-4 w-4" /> Retry
+          </button>
+        </div>
+      )}
 
       <div className="bg-white shadow overflow-hidden sm:rounded-md">
         <ul className="divide-y divide-gray-200">

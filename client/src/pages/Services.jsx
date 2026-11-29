@@ -20,15 +20,12 @@ const Services = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title="Our Services"
-        description="Comprehensive land surveying services including Boundary Surveys, Engineering Surveys, Digital Mapping, and GIS Solutions in Lagos, Nigeria."
-      />
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-32 overflow-hidden bg-secondary">
         <div className="absolute inset-0">
-          <img src="/images/20250516_104441.jpg.jpeg" alt="Services Hero"
+          <img src="/images/20250516_104441.jpg.jpeg" alt="Surveyor working on a housing estate site in Lagos"
             className="w-full h-full object-cover opacity-25 animate-ken-burns" />
         </div>
         <div className="absolute inset-0 bg-gradient-to-br from-secondary via-secondary/95 to-secondary-light" />

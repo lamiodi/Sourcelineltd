@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import SEO from '../components/SEO';
+import { postMeta } from '../seo/meta';
 import { API_URL } from '../config';
 import { blogPosts } from '../data';
 
@@ -139,13 +140,17 @@ const BlogDetail = () => {
   const handleSubscribe = async (e) => {
     e.preventDefault();
     if (!subEmail) return;
+
+    // Honeypot: bots autofill hidden fields; humans never see this input
+    const website = e.target.elements?.website?.value || '';
+
     setSubmitting(true);
     setSubStatus({ text: '', type: '' });
     try {
       const res = await fetch(`${API_URL}/newsletter/subscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: subEmail })
+        body: JSON.stringify({ email: subEmail, website })
       });
       if (res.ok) {
         setSubStatus({ text: 'Subscribed successfully! Welcome to Sourceline.', type: 'success' });
@@ -200,11 +205,7 @@ const BlogDetail = () => {
 
   return (
     <main className="overflow-x-hidden w-full max-w-full font-sans">
-      <SEO
-        title={post.title}
-        description={post.excerpt}
-        image={post.image}
-      />
+      <SEO {...postMeta(post, `/blog/${post.slug || post.id}`)} />
 
       {/* ═══ CINEMATIC HERO ═══════════════════════════════════════ */}
       <section ref={heroRef} className="relative min-h-[60vh] md:min-h-[70vh] flex items-end overflow-hidden bg-secondary">
@@ -319,7 +320,7 @@ const BlogDetail = () => {
                       ul: ({ ...props }) => <ul className="list-disc pl-6 mb-6 space-y-2 marker:text-primary font-sans" {...props} />,
                       li: ({ ...props }) => <li className="text-gray-500" {...props} />,
                       blockquote: ({ ...props }) => <blockquote className="border-l-[3px] border-primary/30 pl-7 italic text-gray-400 my-10 bg-gray-50/50 py-5 px-2 rounded-r-xl font-display text-xl leading-relaxed" {...props} />,
-                      img: ({ ...props }) => <img className="my-10" {...props} />,
+                      img: ({ ...props }) => <img className="my-10" alt={props.alt || ''} {...props} />,
                       strong: ({ ...props }) => <strong className="text-secondary font-semibold" {...props} />,
                     }}
                   >
@@ -425,6 +426,15 @@ const BlogDetail = () => {
             <h3 className="text-3xl md:text-4xl font-display font-bold text-white mb-4">Stay Updated</h3>
             <p className="text-white/35 mb-10 max-w-lg mx-auto font-light">Get the latest insights on surveying and geoinformatics delivered to your inbox.</p>
             <form className="flex flex-col sm:flex-row gap-3 max-w-md mx-auto" onSubmit={handleSubscribe}>
+              <input
+                type="text"
+                name="website"
+                defaultValue=""
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
               <input
                 type="email"
                 value={subEmail}

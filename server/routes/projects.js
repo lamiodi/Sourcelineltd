@@ -5,8 +5,8 @@ const fs = require('fs');
 const verifyToken = require('../middleware/authMiddleware');
 const db = require('../db');
 const multer = require('multer');
+const { createClient } = require('@supabase/supabase-js');
 
-// Use memory storage instead of Cloudinary so image uploads work locally without Cloudinary credentials
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB max
@@ -19,27 +19,79 @@ const upload = multer({
   },
 });
 
-// Helper: store uploaded image locally in client/public/images/uploads (fallback to data URI if read-only)
-function resolveUploadedImage(file, bodyImage) {
+// Optional Supabase Storage for image uploads. When configured
+// (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY and a public bucket), uploads get
+// a permanent public URL — the only storage that works in production, since
+// Render's disk is ephemeral and the Vercel frontend cannot serve files
+// written to the API server's filesystem.
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+const supabaseBucket = process.env.SUPABASE_UPLOAD_BUCKET || 'uploads';
+const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
+// Inline data URIs bloat every GET /api/projects response, so limit them.
+const DATA_URI_MAX_BYTES = 2 * 1024 * 1024; // 2MB
+
+const sanitizedFileStem = (originalname) => {
+  const ext = path.extname(originalname || '').toLowerCase() || '.jpg';
+  const base = path.basename(originalname || 'project', ext).replace(/[^a-zA-Z0-9_-]/g, '_');
+  return { ext, base };
+};
+
+async function uploadToSupabaseStorage(file) {
+  if (!supabase) return null;
+  const { ext, base } = sanitizedFileStem(file.originalname);
+  const storagePath = `projects/${Date.now()}_${base}${ext}`;
+  const { error } = await supabase.storage
+    .from(supabaseBucket)
+    .upload(storagePath, file.buffer, { contentType: file.mimetype, upsert: true });
+  if (error) {
+    console.warn('[Projects] Supabase Storage upload failed:', error.message);
+    return null;
+  }
+  const { data } = supabase.storage.from(supabaseBucket).getPublicUrl(storagePath);
+  return data.publicUrl;
+}
+
+function writeToLocalDisk(file) {
+  try {
+    const uploadsDir = path.join(__dirname, '../../client/public/images/uploads');
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    const { ext, base } = sanitizedFileStem(file.originalname);
+    const filename = `${Date.now()}_${base}${ext}`;
+    fs.writeFileSync(path.join(uploadsDir, filename), file.buffer);
+    return `/images/uploads/${filename}`;
+  } catch (err) {
+    console.warn('[Projects] Local disk write failed:', err.message);
+    return null;
+  }
+}
+
+// Resolve the stored image value for an uploaded file.
+// Order: Supabase Storage → local disk (development only) → data URI (≤2MB).
+async function resolveUploadedImage(file, bodyImage) {
   if (!file) {
     return bodyImage || '';
   }
 
-  try {
-    const uploadsDir = path.join(__dirname, '../../client/public/images/uploads');
-    fs.mkdirSync(uploadsDir, { recursive: true });
-    const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-    const base = path
-      .basename(file.originalname || 'project', ext)
-      .replace(/[^a-zA-Z0-9_-]/g, '_');
-    const filename = `${Date.now()}_${base}${ext}`;
-    const filePath = path.join(uploadsDir, filename);
-    fs.writeFileSync(filePath, file.buffer);
-    return `/images/uploads/${filename}`;
-  } catch (err) {
-    console.warn('[Projects] Local disk write fallback to base64:', err.message);
-    return `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
+  const storageUrl = await uploadToSupabaseStorage(file);
+  if (storageUrl) return storageUrl;
+
+  if (process.env.NODE_ENV !== 'production') {
+    const localPath = writeToLocalDisk(file);
+    if (localPath) return localPath;
   }
+
+  if (file.size > DATA_URI_MAX_BYTES) {
+    const err = new Error(
+      `Image is larger than 2MB and no permanent image storage is configured. ` +
+      `Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (and create the "${supabaseBucket}" bucket) to upload larger images.`
+    );
+    err.status = 413;
+    throw err;
+  }
+
+  return `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
 }
 
 // GET all projects (Public)
@@ -70,7 +122,13 @@ router.get('/:id', async (req, res) => {
 // POST new project (Protected)
 router.post('/', verifyToken, upload.single('imageFile'), async (req, res) => {
   const { title, category, location, description, details } = req.body;
-  const image = resolveUploadedImage(req.file, req.body.image);
+
+  let image;
+  try {
+    image = await resolveUploadedImage(req.file, req.body.image);
+  } catch (err) {
+    return res.status(err.status || 500).json({ message: err.message });
+  }
 
   try {
     const result = await db.query(
@@ -93,9 +151,14 @@ router.put('/:id', verifyToken, upload.single('imageFile'), async (req, res) => 
       return res.status(404).json({ message: 'Project not found' });
     }
     const existing = existingRes.rows[0];
-    const image = req.file
-      ? resolveUploadedImage(req.file, req.body.image)
-      : (req.body.image !== undefined && req.body.image !== '' ? req.body.image : existing.image);
+    let image;
+    try {
+      image = req.file
+        ? await resolveUploadedImage(req.file, req.body.image)
+        : (req.body.image !== undefined && req.body.image !== '' ? req.body.image : existing.image);
+    } catch (err) {
+      return res.status(err.status || 500).json({ message: err.message });
+    }
 
     const result = await db.query(
       'UPDATE projects SET title = $1, category = $2, location = $3, image = $4, description = $5, details = $6, updated_at = NOW() WHERE id = $7 RETURNING *',

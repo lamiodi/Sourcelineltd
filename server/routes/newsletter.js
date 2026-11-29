@@ -8,11 +8,23 @@ require('dotenv').config();
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
+const siteUrl = process.env.CLIENT_URL || 'https://www.sourcelineltd.com';
+
 // Handler for subscribing to newsletter
 const handleSubscribe = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
+  }
+
+  // Honeypot: bots that filled the hidden "website" field get a fake
+  // success response — nothing is saved and no welcome email is sent.
+  if (req.body.website) {
+    console.warn('[Newsletter] Honeypot triggered — silently discarding subscription.');
+    return res.status(201).json({
+      message: 'Subscribed successfully!',
+      data: { email: req.body.email, subscribed_at: new Date().toISOString(), is_active: true }
+    });
   }
 
   const { email } = req.body;
@@ -60,6 +72,11 @@ const handleSubscribe = async (req, res) => {
               <p>Thank you for subscribing to the Sourceline newsletter.</p>
               <p>You'll now receive timely updates on land surveying laws, Lagos State excision policies, spatial planning, GPS datum conversions, and property fraud prevention.</p>
               <p>Need immediate surveying consultations? Visit <a href="https://www.sourcelineltd.com" style="color: #FF6806; font-weight: bold;">sourcelineltd.com</a> or call our Sangotedo office at +234 803 461 8227.</p>
+              <p style="margin-top: 32px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #718096;">
+                You are receiving this email because you subscribed at sourcelineltd.com.
+                <a href="${siteUrl}/unsubscribe?email=${encodeURIComponent(email)}" style="color: #718096; text-decoration: underline;">Unsubscribe</a>
+                at any time.
+              </p>
             </div>
           </div>
         `
@@ -80,6 +97,23 @@ const validateEmail = [
 // Support both POST / and POST /subscribe
 router.post('/', validateEmail, handleSubscribe);
 router.post('/subscribe', validateEmail, handleSubscribe);
+
+// POST unsubscribe (Public, idempotent). Always confirms success so the
+// endpoint never reveals whether an address was ever subscribed.
+router.post('/unsubscribe', validateEmail, async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ errors: errors.array() });
+  }
+
+  const { email } = req.body;
+  try {
+    await db.query('UPDATE subscribers SET is_active = FALSE WHERE email = $1', [email]);
+  } catch (err) {
+    console.warn('[Newsletter] Unsubscribe warning:', err.message);
+  }
+  res.json({ message: 'You have been unsubscribed from the Sourceline newsletter.' });
+});
 
 // GET all subscribers (Protected - Admin only)
 router.get('/', verifyToken, async (req, res) => {

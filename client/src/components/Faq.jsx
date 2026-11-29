@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, Minus } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { homeFaqs } from '../data';
 
 const FaqItem = ({ question, answer, isOpen, onClick, id }) => {
   return (
@@ -54,25 +55,6 @@ const FaqItem = ({ question, answer, isOpen, onClick, id }) => {
 const Faq = () => {
   const [openIndex, setOpenIndex] = useState(null);
 
-  const faqs = [
-    {
-      question: 'How many years of experience does Sourceline have?',
-      answer: 'We have over 10 years of experience delivering precision surveying and geoinformatics services across Nigeria.'
-    },
-    {
-      question: 'How big is your team?',
-      answer: 'Our professional practice operates under the direct supervision of Surv. Fajimi S. Adebayo (SURCON Reg. No. 5073, mnis), supported by experienced GIS analysts, certified survey technologists, and precision field crew.'
-    },
-    {
-      question: 'Do you have case studies of past successful projects?',
-      answer: 'Yes, we have completed over 200 projects ranging from residential boundary surveys to large-scale infrastructure mapping. You can view our Portfolio page for detailed case studies.'
-    },
-    {
-      question: 'Does Sourceline have a project minimum?',
-      answer: 'We handle projects of all scales, from single parcel boundary verifications to extensive residential estate layouts and engineering corridor surveys. Professional fees are structured strictly in accordance with the SURCON & NIS Scale of Minimum Professional Fees. Contact us to evaluate your project scope.'
-    }
-  ];
-
   const handleToggle = (index) => {
     setOpenIndex((prevIndex) => (prevIndex === index ? null : index));
   };
@@ -93,7 +75,7 @@ const Faq = () => {
         </div>
 
         <div className="bg-gray-50 rounded-3xl p-8 md:p-12 border border-gray-100">
-          {faqs.map((faq, index) => (
+          {homeFaqs.map((faq, index) => (
             <FaqItem
               key={index}
               id={index}

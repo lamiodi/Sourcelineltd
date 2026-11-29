@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, MapPin, Ruler, CheckCircle, Buildings as Buildin
 import SEO from '../components/SEO';
 import { API_URL } from '../config';
 import { projects as staticProjectsData } from '../data';
+import { projectImageAlt, projectTitle } from '../seo/meta';
 
 /* ── Scroll reveal hook ────────────────── */
 const useScrollReveal = () => {
@@ -110,7 +111,7 @@ const ProjectDetail = () => {
                     <p className="text-gray-500 mb-8">{error || "The project you are looking for doesn't exist or has been moved."}</p>
                     <Link to="/portfolio" className="inline-flex items-center gap-2 bg-secondary text-white px-6 py-3 rounded-xl font-bold text-sm uppercase tracking-wider hover:bg-primary transition-colors group">
                         <ArrowLeft className="h-4 w-4 transform group-hover:-translate-x-1 transition-transform" />
-                        Back to Portfolio
+                        Back to Projects
                     </Link>
                 </div>
             </div>
@@ -128,8 +129,15 @@ const ProjectDetail = () => {
     return (
         <div className="font-sans">
             <SEO
-                title={project.title}
+                title={projectTitle(project)}
                 description={project.description}
+                image={project.image}
+                imageAlt={projectImageAlt(project)}
+                breadcrumb={[
+                    { name: 'Home', path: '/' },
+                    { name: 'Projects', path: '/portfolio' },
+                    { name: project.title, path: `/portfolio/${project.id}` },
+                ]}
             />
 
             {/* ─── PAGE HERO ───────────────────────────────────────── */}
@@ -143,7 +151,7 @@ const ProjectDetail = () => {
 
                 <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6">
                     <Link to="/portfolio" className="inline-flex items-center gap-2 text-white/50 text-xs font-bold uppercase tracking-wider mb-8 hover:text-primary transition-colors group animate-fade-in">
-                        <ArrowLeft className="h-4 w-4 group-hover:-translate-x-1 transition-transform" /> Back to Portfolio
+                        <ArrowLeft className="h-4 w-4 group-hover:-translate-x-1 transition-transform" /> Back to Projects
                     </Link>
 
                     <div className="animate-fade-in-up">

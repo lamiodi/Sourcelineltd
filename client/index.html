@@ -3,15 +3,14 @@
 
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" type="image/jpeg" href="/images/favicon-new.jpeg" />
-  <link rel="apple-touch-icon" href="/images/favicon-new.jpeg" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/icon-192.png" />
+  <link rel="apple-touch-icon" href="/images/icon-180.png" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="msapplication-TileImage" content="/images/favicon-new.jpeg" />
+  <meta name="msapplication-TileImage" content="/images/icon-192.png" />
   <meta name="msapplication-TileColor" content="#000440" />
   <meta name="application-name" content="Sourceline Limited" />
-  <meta name="description"
-    content="Sourceline Limited: Premier SURCON-registered land surveying and geoinformatics firm in Lagos, Nigeria. Precision boundary surveys, engineering surveys, GIS solutions, and digital mapping." />
   <meta name="theme-color" content="#000440" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="msapplication-TileColor" content="#000440" />
@@ -26,31 +25,77 @@
     rel="stylesheet"
   />
 
-  <!-- Preload Critical Hero Image for Instant Mobile LCP -->
+  <!-- Preload Critical Hero Image for Instant Mobile LCP. Home page only: the build
+       strips this block from every other route. -->
+  <!-- home-only:start -->
   <link rel="preload" as="image" href="/images/dji_fly_20260128_125210_0_1769601130705_photo_low_quality.jpg.jpeg" fetchpriority="high" />
+  <!-- home-only:end -->
+
+  <!-- Search meta for the home page. The build swaps this whole block for each route's own tags
+       (scripts/prerender-head.mjs). Routes without a static file keep it as a fallback, and the
+       <SEO> component clears it once React takes over the head — hence data-seo-static on each tag. -->
+  <!-- seo:start -->
+  <title data-seo-static="true">Land Surveyor in Lagos, Nigeria | Sourceline Limited</title>
+  <link rel="canonical" data-seo-static="true" href="https://www.sourcelineltd.com/" />
+  <meta name="robots" data-seo-static="true" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="description" data-seo-static="true"
+    content="SURCON-registered land surveyors in Sangotedo, Lagos. Boundary, topographic and engineering surveys, GIS mapping and registered survey plans. Get a quote." />
 
   <!-- Open Graph / WhatsApp / Facebook -->
-  <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://www.sourcelineltd.com/" />
-  <meta property="og:title" content="Sourceline Limited | Licensed Land Surveyor in Nigeria" />
-  <meta property="og:description"
-    content="Premier SURCON-registered land surveying and geoinformatics firm in Lagos, Nigeria." />
-  <meta property="og:image" content="https://www.sourcelineltd.com/images/companylogo.jpeg" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  <meta property="og:type" data-seo-static="true" content="website" />
+  <meta property="og:site_name" data-seo-static="true" content="Sourceline Limited" />
+  <meta property="og:locale" data-seo-static="true" content="en_NG" />
+  <meta property="og:url" data-seo-static="true" content="https://www.sourcelineltd.com/" />
+  <meta property="og:title" data-seo-static="true" content="Land Surveyor in Lagos, Nigeria | Sourceline Limited" />
+  <meta property="og:description" data-seo-static="true"
+    content="SURCON-registered land surveyors in Sangotedo, Lagos. Boundary, topographic and engineering surveys, GIS mapping and registered survey plans. Get a quote." />
+  <meta property="og:image" data-seo-static="true" content="https://www.sourcelineltd.com/og/sourceline-default.jpg" />
+  <meta property="og:image:alt" data-seo-static="true" content="Sourceline Limited — land surveying and geoinformatics, Lagos, Nigeria" />
+  <meta property="og:image:width" data-seo-static="true" content="1200" />
+  <meta property="og:image:height" data-seo-static="true" content="630" />
 
   <!-- Twitter -->
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:url" content="https://www.sourcelineltd.com/" />
-  <meta name="twitter:title" content="Sourceline Limited | Licensed Land Surveyor in Nigeria" />
-  <meta name="twitter:description"
-    content="Premier SURCON-registered land surveying and geoinformatics firm in Lagos, Nigeria." />
-  <meta name="twitter:image" content="https://www.sourcelineltd.com/images/companylogo.jpeg" />
+  <meta name="twitter:card" data-seo-static="true" content="summary_large_image" />
+  <meta name="twitter:title" data-seo-static="true" content="Land Surveyor in Lagos, Nigeria | Sourceline Limited" />
+  <meta name="twitter:description" data-seo-static="true"
+    content="SURCON-registered land surveyors in Sangotedo, Lagos. Boundary, topographic and engineering surveys, GIS mapping and registered survey plans. Get a quote." />
+  <meta name="twitter:image" data-seo-static="true" content="https://www.sourcelineltd.com/og/sourceline-default.jpg" />
+  <meta name="twitter:image:alt" data-seo-static="true" content="Sourceline Limited — land surveying and geoinformatics, Lagos, Nigeria" />
 
   <!-- Google Search Console Verification (Add your code here when you get it) -->
   <!-- <meta name="google-site-verification" content="YOUR_VERIFICATION_CODE_HERE" /> -->
 
-  <title>Sourceline Limited | Licensed Land Surveyor in Nigeria</title>
+  <!-- Structured Data: the firm (replaced per route at build; the live version comes from <SEO>) -->
+  <script type="application/ld+json" data-seo-static="true">
+  {
+    "@context": "https://schema.org",
+    "@type": "ProfessionalService",
+    "@id": "https://www.sourcelineltd.com/#organization",
+    "name": "Sourceline Limited",
+    "description": "SURCON-registered land surveying and geoinformatics firm in Lagos, Nigeria. Boundary surveys, engineering surveys, GIS solutions, and digital mapping.",
+    "url": "https://www.sourcelineltd.com",
+    "logo": "https://www.sourcelineltd.com/images/companylogo.jpeg",
+    "image": "https://www.sourcelineltd.com/og/sourceline-default.jpg",
+    "telephone": "+2348034618227",
+    "email": "sourcelineltd@gmail.com",
+    "address": {
+      "@type": "PostalAddress",
+      "streetAddress": "Crown Court Terrace, Vintage Estate, Behind Mobil Petrol Station",
+      "addressLocality": "Sangotedo",
+      "addressRegion": "Lagos",
+      "addressCountry": "NG"
+    },
+    "geo": { "@type": "GeoCoordinates", "latitude": 6.470257, "longitude": 3.650346 },
+    "openingHoursSpecification": [{
+      "@type": "OpeningHoursSpecification",
+      "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+      "opens": "08:00",
+      "closes": "17:00"
+    }],
+    "sameAs": ["https://www.instagram.com/sourcelinelimited"]
+  }
+  </script>
+  <!-- seo:end -->
 </head>
 
 <body>

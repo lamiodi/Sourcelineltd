@@ -208,17 +208,14 @@ const Portfolio = () => {
 
   return (
     <main className="overflow-x-hidden w-full max-w-full font-sans">
-      <SEO
-        title="Portfolio"
-        description="Browse our portfolio of successful estate surveying projects across Lagos and Nigeria. From residential layouts to large-scale infrastructure developments."
-      />
+      <SEO />
 
       {/* ═══ CINEMATIC HERO ═══════════════════════════════════════ */}
       <section ref={heroRef} className="relative min-h-[80vh] flex items-center justify-center overflow-hidden bg-secondary">
         <div ref={heroImgRef} className="absolute inset-0 will-change-transform">
           <img
             src="/images/20250516_111224.jpg.jpeg"
-            alt=""
+            alt="Aerial view of the Isimi Lagos estate, surveyed by Sourceline Limited"
             className="w-full h-[130%] object-cover opacity-20"
             style={{ filter: 'contrast(1.1) brightness(0.85)' }}
           />

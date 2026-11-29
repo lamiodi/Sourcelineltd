@@ -1,5 +1,8 @@
 import { ShieldCheck, ArrowSquareOut as ExternalLink, MapPin, Buildings as Building, Shield, CheckCircle } from '@phosphor-icons/react';
+import { Link } from 'react-router-dom';
 import SEO from '../components/SEO';
+import { principal } from '../data';
+import { SITE } from '../seo/site';
 import { useEffect } from 'react';
 
 /* ── Scroll reveal hook ────────────────── */
@@ -27,10 +30,7 @@ const Verify = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title="Verify Us"
-        description="Verify the legitimacy and registration of Sourceline Limited with CAC and SURCON."
-      />
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-28 overflow-hidden bg-secondary">
@@ -126,19 +126,19 @@ const Verify = () => {
                   <div className="space-y-3">
                     <p className="text-gray-600 flex justify-between items-center pb-2 border-b border-gray-100">
                       <strong className="text-secondary text-sm uppercase tracking-wider font-mono">Principal Surveyor</strong>
-                      <span className="font-semibold font-mono text-sm text-secondary">Surv. Fajimi S. Adebayo, mnis</span>
+                      <Link to={principal.url} className="font-semibold font-mono text-sm text-secondary hover:text-primary transition-colors">{principal.displayName}</Link>
                     </p>
                     <p className="text-gray-600 flex justify-between items-center pt-1">
                       <strong className="text-secondary text-sm uppercase tracking-wider font-mono">SURCON Reg. Number</strong>
-                      <span className="font-mono bg-primary/10 px-3 py-1 rounded-md border border-primary/20 text-sm font-bold text-primary">SURCON No. 5073</span>
+                      <span className="font-mono bg-primary/10 px-3 py-1 rounded-md border border-primary/20 text-sm font-bold text-primary">SURCON No. {principal.surconNumber}</span>
                     </p>
                     <p className="text-gray-600 flex justify-between items-center pt-3 border-t border-gray-100">
                       <strong className="text-secondary text-sm uppercase tracking-wider font-mono">Professional Body</strong>
                       <span className="font-medium font-mono text-sm text-secondary">Nigerian Institution of Surveyors (NIS)</span>
                     </p>
                     <p className="text-gray-600 flex justify-between items-center pt-1">
-                      <strong className="text-secondary text-sm uppercase tracking-wider font-mono">Licensing Status</strong>
-                      <span className="font-mono bg-emerald-50 px-3 py-1 rounded-md border border-emerald-200 text-sm font-bold text-emerald-700">CURRENT & IN GOOD STANDING</span>
+                      <strong className="text-secondary text-sm uppercase tracking-wider font-mono">Registration Status</strong>
+                      <span className="font-mono bg-emerald-50 px-3 py-1 rounded-md border border-emerald-200 text-sm font-bold text-emerald-700">ACTIVE</span>
                     </p>
                   </div>
                 </div>
@@ -150,15 +150,15 @@ const Verify = () => {
 
                 <div className="flex flex-wrap items-center gap-4">
                   <a
-                    href="https://surcon.gov.ng/"
+                    href={SITE.surconRegister}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-primary hover:text-primary-dark transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded"
                   >
-                    SURCON Official Portal <ExternalLink className="h-4 w-4" />
+                    Search the SURCON Public Register <ExternalLink className="h-4 w-4" />
                   </a>
                   <span className="text-gray-300">|</span>
-                  <span className="text-xs text-gray-500 font-medium">Verify under Surveyors Register using Reg. No. 5073</span>
+                  <span className="text-xs text-gray-500 font-medium">Look up “{principal.name}” or Reg. No. {principal.surconNumber}</span>
                 </div>
               </div>
             </div>
@@ -239,12 +239,12 @@ const Verify = () => {
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row gap-3 shrink-0 w-full md:w-auto">
-                <a
-                  href="/contact"
+                <Link
+                  to="/contact"
                   className="bg-primary text-white px-6 py-3.5 rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-primary-dark transition-all duration-300 shadow-primary-glow flex items-center justify-center gap-2"
                 >
                   Make an Enquiry
-                </a>
+                </Link>
                 <a
                   href="https://wa.me/2348034618227?text=Hello%20Sourceline%20Limited,%20I%20reviewed%20your%20verification%20credentials%20and%20would%20like%20to%20consult%20on%20a%20survey%20project."
                   target="_blank"

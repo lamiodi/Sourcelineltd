@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from '@phosphor-icons/react';
 import { API_URL } from '../../config';
-import { projects as staticProjectsData } from '../../data';
 
 const ProjectForm = () => {
   const { id } = useParams();
@@ -26,45 +25,18 @@ const ProjectForm = () => {
     const fetchProject = async () => {
       try {
         const response = await fetch(`${API_URL}/projects/${id}`);
-        if (response.ok) {
-          const data = await response.json();
-          setFormData({
-            title: data.title || '',
-            category: data.category || 'Residential',
-            location: data.location || '',
-            image: data.image || '',
-            description: data.description || '',
-            details: data.details || ''
-          });
-          return;
-        }
-        const fallback = staticProjectsData.find(p => String(p.id) === String(id));
-        if (fallback) {
-          setFormData({
-            title: fallback.title || '',
-            category: fallback.category || 'Residential',
-            location: fallback.location || '',
-            image: fallback.image || '',
-            description: fallback.description || '',
-            details: fallback.details || ''
-          });
-        } else {
-          throw new Error('Failed to fetch project details');
-        }
+        if (!response.ok) throw new Error('Failed to fetch project details. It may have been deleted.');
+        const data = await response.json();
+        setFormData({
+          title: data.title || '',
+          category: data.category || 'Residential',
+          location: data.location || '',
+          image: data.image || '',
+          description: data.description || '',
+          details: data.details || ''
+        });
       } catch (err) {
-        const fallback = staticProjectsData.find(p => String(p.id) === String(id));
-        if (fallback) {
-          setFormData({
-            title: fallback.title || '',
-            category: fallback.category || 'Residential',
-            location: fallback.location || '',
-            image: fallback.image || '',
-            description: fallback.description || '',
-            details: fallback.details || ''
-          });
-        } else {
-          setError(err.message);
-        }
+        setError(err.message);
       }
     };
 
@@ -209,7 +181,7 @@ const ProjectForm = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="imageFile" className="block text-sm font-medium text-gray-700">
-                  Upload Project Image (Local Storage)
+                  Upload Project Image
                 </label>
                 <input
                   type="file"

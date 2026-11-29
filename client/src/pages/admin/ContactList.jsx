@@ -12,10 +12,27 @@ import {
 } from '@phosphor-icons/react';
 import { API_URL } from '../../config';
 
+const STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'followed_up', label: 'Followed Up' },
+  { value: 'quoted', label: 'Quoted' },
+  { value: 'closed', label: 'Closed' },
+];
+
+const STATUS_STYLES = {
+  pending: 'bg-amber-50 text-amber-700 border-amber-200',
+  followed_up: 'bg-blue-50 text-blue-700 border-blue-200',
+  quoted: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  closed: 'bg-gray-100 text-gray-500 border-gray-200',
+};
+
+const statusLabel = (s) => (STATUS_OPTIONS.find(o => o.value === s) || { label: 'Pending' }).label;
+
 const ContactList = () => {
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [selectedContact, setSelectedContact] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
@@ -65,14 +82,36 @@ const ContactList = () => {
     }
   };
 
+  const updateStatus = async (id, status) => {
+    // Optimistic update — revert on failure
+    const previous = contacts.find(c => c.id === id)?.status;
+    setContacts(prev => prev.map(c => (c.id === id ? { ...c, status } : c)));
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_URL}/contact/${id}/status`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ status })
+      });
+      if (!res.ok) throw new Error('Failed to update status');
+    } catch (err) {
+      console.error('Error updating status:', err);
+      setContacts(prev => prev.map(c => (c.id === id ? { ...c, status: previous } : c)));
+    }
+  };
+
   const exportToCSV = () => {
     if (contacts.length === 0) return;
-    const headers = ['Date', 'Name', 'Email', 'Phone', 'Message'];
+    const headers = ['Date', 'Name', 'Email', 'Phone', 'Status', 'Message'];
     const rows = contacts.map(c => [
       new Date(c.created_at || Date.now()).toLocaleString(),
       `"${(c.name || '').replace(/"/g, '""')}"`,
       `"${(c.email || '').replace(/"/g, '""')}"`,
       `"${(c.phone || '').replace(/"/g, '""')}"`,
+      statusLabel(c.status),
       `"${(c.message || '').replace(/"/g, '""')}"`
     ]);
 
@@ -88,6 +127,7 @@ const ContactList = () => {
   };
 
   const filteredContacts = contacts.filter(c => {
+    if (statusFilter !== 'all' && (c.status || 'pending') !== statusFilter) return false;
     const q = search.toLowerCase();
     return (
       (c.name && c.name.toLowerCase().includes(q)) ||
@@ -132,10 +172,16 @@ const ContactList = () => {
       </div>
 
       {/* Metrics Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Total Leads</span>
           <p className="text-2xl font-bold text-gray-900 mt-1">{contacts.length}</p>
+        </div>
+        <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+          <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Pending</span>
+          <p className="text-2xl font-bold text-amber-600 mt-1">
+            {contacts.filter(c => (c.status || 'pending') === 'pending').length}
+          </p>
         </div>
         <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Filtered Results</span>
@@ -149,16 +195,29 @@ const ContactList = () => {
         </div>
       </div>
 
-      {/* Search Input */}
-      <div className="relative max-w-md">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-        <input
-          type="text"
-          placeholder="Search by name, email, phone, or message..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 pr-4 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-        />
+      {/* Search + Status Filter */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <input
+            type="text"
+            placeholder="Search by name, email, phone, or message..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+          aria-label="Filter by status"
+        >
+          <option value="all">All statuses</option>
+          {STATUS_OPTIONS.map(o => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </select>
       </div>
 
       {/* Inquiries Table */}
@@ -185,6 +244,7 @@ const ContactList = () => {
                   <th className="px-6 py-3.5 text-left">Client</th>
                   <th className="px-6 py-3.5 text-left">Contact Info</th>
                   <th className="px-6 py-3.5 text-left">Message Snippet</th>
+                  <th className="px-6 py-3.5 text-left">Status</th>
                   <th className="px-6 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -225,6 +285,18 @@ const ContactList = () => {
                         <p className="text-gray-600 line-clamp-2 max-w-xs text-xs leading-relaxed">
                           {contact.message}
                         </p>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <select
+                          value={contact.status || 'pending'}
+                          onChange={(e) => updateStatus(contact.id, e.target.value)}
+                          className={`text-xs font-semibold rounded-full border px-3 py-1.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 ${STATUS_STYLES[contact.status || 'pending']}`}
+                          aria-label={`Status for ${contact.name}`}
+                        >
+                          {STATUS_OPTIONS.map(o => (
+                            <option key={o.value} value={o.value}>{o.label}</option>
+                          ))}
+                        </select>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right space-x-2">
                         <button
@@ -285,6 +357,9 @@ const ContactList = () => {
             <p className="text-xs text-gray-400 mb-4 font-mono">
               Received: {new Date(selectedContact.created_at || Date.now()).toLocaleString()}
             </p>
+            <span className={`inline-block text-xs font-semibold rounded-full border px-3 py-1 mb-4 ${STATUS_STYLES[selectedContact.status || 'pending']}`}>
+              {statusLabel(selectedContact.status)}
+            </span>
 
             <div className="space-y-3 bg-gray-50 p-4 rounded-xl text-sm border border-gray-100 mb-6">
               <div>

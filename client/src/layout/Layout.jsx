@@ -100,7 +100,7 @@ const Layout = ({ children }) => {
                 <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center border border-gray-100 overflow-hidden shadow-sm">
                   <img src="/images/companylogo.jpeg" alt="Sourceline" className="w-full h-full object-cover" />
                 </div>
-                <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-green-500 border-2 border-secondary rounded-full" />
+                <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-primary border-2 border-secondary rounded-full" />
               </div>
               <div>
                 <h3 className="text-white font-display font-bold">Sourceline Support</h3>
@@ -129,7 +129,7 @@ const Layout = ({ children }) => {
               href="https://wa.me/2348034618227?text=Hello! I'm interested in your surveying services."
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-6 w-full bg-[#25D366] hover:bg-[#1DA851] text-white py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-green-500/20 transition-all duration-300 hover:-translate-y-1 active:scale-95"
+              className="mt-6 w-full bg-primary hover:bg-primary-dark text-white py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-primary/20 transition-all duration-300 hover:-translate-y-1 active:scale-95"
             >
               <MessageCircle className="h-5 w-5 fill-current" />
               Start Chat on WhatsApp
@@ -146,14 +146,14 @@ const Layout = ({ children }) => {
         <div className="relative group">
           <button
             onClick={() => setIsOpen(!isOpen)}
-            className="relative bg-[#25D366] text-white p-3.5 sm:p-4 rounded-full shadow-2xl hover:bg-[#1DA851] transition-all duration-300 hover:scale-110 flex items-center justify-center z-10"
+            className="relative bg-primary text-white p-3.5 sm:p-4 rounded-full shadow-2xl shadow-primary/40 hover:bg-primary-dark transition-all duration-300 hover:scale-110 flex items-center justify-center z-10"
             aria-label="Toggle WhatsApp Chat"
           >
             {/* Pulse ring (only when closed) */}
             {!isOpen && (
               <>
-                <span className="absolute inset-0 rounded-full bg-[#25D366] animate-ping opacity-20" />
-                <span className="absolute inset-[-4px] rounded-full bg-[#25D366]/20 animate-pulse-ring" />
+                <span className="absolute inset-0 rounded-full bg-primary animate-ping opacity-20" />
+                <span className="absolute inset-[-4px] rounded-full bg-primary/20 animate-pulse-ring" />
               </>
             )}
             

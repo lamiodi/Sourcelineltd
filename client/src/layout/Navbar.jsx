@@ -40,7 +40,7 @@ const Navbar = () => {
     { name: 'Home', path: '/' },
     { name: 'About', path: '/about' },
     { name: 'Services', path: '/services' },
-    { name: 'Portfolio', path: '/portfolio' },
+    { name: 'Projects', path: '/portfolio' },
     { name: 'Verify', path: '/verify' },
     { name: 'Blog', path: '/blog' },
   ];

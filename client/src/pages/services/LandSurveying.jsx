@@ -84,15 +84,12 @@ const LandSurveying = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title="Land Surveying Services"
-        description="Precise boundary determination and land surveying services in Lagos, Nigeria by SURCON certified professionals."
-      />
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-28 overflow-hidden bg-secondary">
         <div className="absolute inset-0">
-          <img src="/images/whatsapp_20260212_105308.jpg" alt="Land Surveying Equipment"
+          <img src="/images/whatsapp_20260212_105308.jpg" alt="Land surveying fieldwork with a total station"
             className="w-full h-full object-cover opacity-15 animate-ken-burns" />
         </div>
         <div className="absolute inset-0 bg-gradient-to-br from-secondary via-secondary/95 to-secondary-light" />

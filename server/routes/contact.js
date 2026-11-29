@@ -27,6 +27,16 @@ router.post(
       return res.status(400).json({ errors: errors.array() });
     }
 
+    // Honeypot: bots that filled the hidden "website" field get a fake
+    // success response — nothing is saved and no emails are sent.
+    if (req.body.website) {
+      console.warn('[Contact] Honeypot triggered — silently discarding submission.');
+      return res.status(201).json({
+        message: 'Inquiry submitted successfully!',
+        data: { name: req.body.name, email: req.body.email, created_at: new Date().toISOString() }
+      });
+    }
+
     const { name, email, phone, message, serviceType, location, landSize } = req.body;
 
     // Compose formatted message including metadata
@@ -123,6 +133,30 @@ router.get('/', verifyToken, async (req, res) => {
   } catch (err) {
     console.error('[Contact] Error fetching contacts:', err.message);
     res.status(500).json({ message: 'Error retrieving contacts', error: err.message });
+  }
+});
+
+// UPDATE lead status (Protected - Admin only)
+// status: pending | followed_up | quoted | closed
+const VALID_STATUSES = ['pending', 'followed_up', 'quoted', 'closed'];
+
+router.put('/:id/status', verifyToken, async (req, res) => {
+  const { status } = req.body;
+  if (!VALID_STATUSES.includes(status)) {
+    return res.status(400).json({ message: `Invalid status. Allowed values: ${VALID_STATUSES.join(', ')}` });
+  }
+  try {
+    const result = await db.query(
+      'UPDATE contacts SET status = $1 WHERE id = $2 RETURNING *',
+      [status, req.params.id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Contact not found' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error('[Contact] Error updating status:', err.message);
+    res.status(500).json({ message: 'Error updating status', error: err.message });
   }
 });
 

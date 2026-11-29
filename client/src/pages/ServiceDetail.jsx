@@ -56,15 +56,13 @@ const ServiceDetail = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title={service.title}
-        description={service.description}
-      />
+      {/* Titles and descriptions for each service live in src/seo/meta.js */}
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-28 overflow-hidden bg-secondary">
         <div className="absolute inset-0">
-          <img src={service.image || "/images/dji_fly_20260128_125236_0_1769601156568_photo_low_quality.jpg.jpeg"} alt={service.title}
+          <img src={service.image || "/images/dji_fly_20260128_125236_0_1769601156568_photo_low_quality.jpg.jpeg"} alt={`${service.title} — Sourceline Limited`}
             className="w-full h-full object-cover opacity-15 animate-ken-burns" />
         </div>
         <div className="absolute inset-0 bg-gradient-to-br from-secondary via-secondary/95 to-secondary-light" />

@@ -1,4 +1,38 @@
 
+// The CEO / Principal Surveyor. Single source of truth for his public profile:
+// keep his name and registration number here rather than typed into pages.
+//
+// SURCON number checked 2026-11-29 on the public register (accountsurcon.ng):
+// "FAJIMI SURAJU ADEBAYO", Reg. No. 4094, File No. 6234, status Active. The
+// number previously shown on this site (5073) belongs to a different surveyor.
+export const principal = {
+  name: 'Fajimi Adebayo Suraj',
+  givenName: 'Adebayo Suraj',
+  familyName: 'Fajimi',
+  displayName: 'Surv. Fajimi Adebayo Suraj, mnis',
+  postNominals: 'mnis',
+  jobTitle: 'CEO & Principal Surveyor',
+  url: '/fajimi-adebayo-suraj',
+  surconNumber: '4094',
+  appsn: {
+    membership: 'Full Member',
+    profileUrl: 'https://member.appsnlagos.com/full-member/fajimihardeybayour',
+  },
+  summary:
+    'Fajimi Adebayo Suraj is a Nigerian land surveyor and the CEO and Principal Surveyor of ' +
+    'Sourceline Limited, a SURCON-registered land surveying and geoinformatics firm in Sangotedo, Lagos.',
+  portrait: '/images/ceo/fajimi-adebayo-suraj-portrait.jpg',
+  headshot: '/images/ceo/fajimi-adebayo-suraj-headshot.jpg',
+  expertise: [
+    { title: 'Boundary & cadastral surveys', path: '/services/land-surveying', blurb: 'Property lines fixed with GNSS and total station precision, sealed on a registered survey plan.' },
+    { title: 'Estate layouts & setting out', path: '/services/engineering-survey', blurb: 'Plot demarcation, road alignment and beacons for residential estates, from master plan to title.' },
+    { title: 'Topographic surveys', path: '/services/topographic-surveys', blurb: 'Contours, spot levels and terrain models that inform drainage, earthworks and building approval.' },
+    { title: 'Engineering surveys', path: '/services/engineering-surveys', blurb: 'Site control, setting out and as-built verification for roads, bridges and building projects.' },
+    { title: 'GIS & digital mapping', path: '/services/digital-mapping', blurb: 'Spatial data turned into maps and GIS-ready datasets for planners, developers and utilities.' },
+    { title: 'Route surveys', path: '/services/route-surveys', blurb: 'Alignment, profile and right-of-way surveys for roads, pipelines and transmission corridors.' },
+  ],
+};
+
 export const services = [
   {
     id: 1,
@@ -102,7 +136,7 @@ export const projects = [
     title: "Orangeville",
     category: "Residential",
     location: "Lakowe, Lagos",
-    image: "/images/20250731_150503.jpg.jpeg",
+    image: "/images/project-placeholder.png",
     description: "Full boundary survey and estate layout for the Orangeville residential development, including perimeter definition, plot subdivision, and road network setting out.",
     details: "Orangeville is a residential development situated in Lakowe, Lagos. Sourceline Limited was engaged for the complete survey scope — from perimeter boundary definition through to individual plot demarcation and road network setting out. Our field team used RTK GNSS and total station equipment to achieve centimetre-level accuracy across the entire site. The survey captured the natural terrain, enabling the design of appropriate drainage solutions. We delivered a comprehensive survey plan showing all plot boundaries, road centrelines, and utility corridors, supporting the developer's planning application and subsequent construction phase.",
     services: ["Boundary Survey", "Estate Layout", "Plot Subdivision", "Road Network Setting Out", "Terrain Mapping", "Survey Plan Production"]
@@ -212,7 +246,7 @@ export const projects = [
     title: "Urban Prime 2",
     category: "Residential",
     location: "Ogombo, Lagos",
-    image: "/images/20250924_120336.jpg.jpeg",
+    image: "/images/project-placeholder.png",
     description: "Extension survey for the Urban Prime series — boundary re-establishment, new plot demarcation, and as-built verification of completed infrastructure within the estate.",
     details: "Urban Prime 2 is the second phase of the Urban Prime development in Ogombo, Lagos. Sourceline was engaged to extend the survey framework from Urban Prime 1 into the new phase. This included boundary re-establishment from existing title documents, new plot demarcation according to the Phase 2 layout plan, and as-built verification of infrastructure completed in Phase 1. The survey ensured seamless continuity between the two phases — road alignments, drainage corridors, and utility paths were verified to connect properly. Plot coordinates follow the same reference system as Phase 1, enabling unified estate management across both developments.",
     services: ["Extension Survey", "Boundary Re-establishment", "Plot Demarcation", "As-Built Verification", "Phase Integration", "Coordinate Continuity"]
@@ -262,11 +296,11 @@ export const projects = [
 export const team = [
   {
     id: 1,
-    name: "Surv. Fajimi S. Adebayo",
+    name: principal.displayName,
     position: "Principal Surveyor & Managing Director",
-    surcon_number: "SURCON Reg. No. 5073",
-    image: "/images/20260205_104427.jpg.jpeg",
-    bio: "Over 20 years of professional practice in land surveying and geoinformatics. SURCON Registered Surveyor (Reg. No. 5073) and Member of the Nigerian Institution of Surveyors (mnis)."
+    surcon_number: `SURCON Reg. No. ${principal.surconNumber}`,
+    image: principal.portrait,
+    bio: `Over 20 years of professional practice in land surveying and geoinformatics. SURCON Registered Surveyor (Reg. No. ${principal.surconNumber}) and Member of the Nigerian Institution of Surveyors (mnis).`
   },
   {
     id: 11,
@@ -502,7 +536,7 @@ At Sourceline Limited, we don't just collect data; we turn it into intelligence.
     title: "A Guide to Buying Land in Lekki Free Trade Zone",
     excerpt: "The Lekki Free Trade Zone is an investment hotspot. Here is a surveyor's guide to due diligence, boundary verification, and securing your investment.",
     category: "Investment",
-    author: "Surv. Fajimi Adebayor S.",
+    author: principal.displayName,
     published_at: "2026-01-15",
     image: "/images/20250516_104441.jpg.jpeg",
     slug: "guide-buying-land-lekki-free-trade-zone",
@@ -531,5 +565,86 @@ A topographic survey can reveal if the land is swampy or dry. Swampy land is che
 
 Investing in Lekki is a smart move, but only if you do your due diligence. **Sourceline Limited** has extensive data on the LFTZ axis. Let us help you verify before you buy.
     `
+  }
+];
+
+// FAQs shown on the Home, Contact and CEO pages. The pages render these lists
+// and the FAQPage structured data is generated from the same lists, so what a
+// visitor reads and what search engines are told can never disagree.
+export const homeFaqs = [
+  {
+    question: 'How many years of experience does Sourceline have?',
+    answer: 'We have over 10 years of experience delivering precision surveying and geoinformatics services across Nigeria.'
+  },
+  {
+    question: 'How big is your team?',
+    answer: `Our professional practice operates under the direct supervision of ${principal.displayName} (SURCON Reg. No. ${principal.surconNumber}, mnis), supported by experienced GIS analysts, certified survey technologists, and precision field crew.`
+  },
+  {
+    question: 'Do you have case studies of past successful projects?',
+    answer: 'Yes, we have completed over 200 projects ranging from residential boundary surveys to large-scale infrastructure mapping. You can view our Projects page for detailed case studies.'
+  },
+  {
+    question: 'Does Sourceline have a project minimum?',
+    answer: 'We handle projects of all scales, from single parcel boundary verifications to extensive residential estate layouts and engineering corridor surveys. Professional fees are structured strictly in accordance with the SURCON & NIS Scale of Minimum Professional Fees. Contact us to evaluate your project scope.'
+  }
+];
+
+export const contactFaqs = [
+  {
+    question: 'How many years of experience does Sourceline have?',
+    answer: 'We have over 10 years of experience delivering precision surveying and geoinformatics services across Nigeria.'
+  },
+  {
+    question: 'How big is your team?',
+    answer: 'Our team consists of over 20 professionals, including a SURCON-registered surveyor, GIS specialists, survey technologists, and field engineers.'
+  },
+  {
+    question: 'Do you have case studies of past successful projects?',
+    answer: 'Yes, please visit our Projects page to see detailed case studies of our residential, commercial, and infrastructure projects.'
+  },
+  {
+    question: 'Does Sourceline have a project minimum?',
+    answer: 'We handle projects of all sizes, from single plot boundary surveys to large-scale engineering and mapping projects.'
+  }
+];
+
+export const principalFaqs = [
+  {
+    question: 'Who is Fajimi Adebayo Suraj?',
+    answer:
+      'Fajimi Adebayo Suraj is a Nigerian land surveyor and geoinformatics professional. He is the CEO and Principal ' +
+      'Surveyor of Sourceline Limited, a SURCON-registered surveying firm in Sangotedo, Lagos, Nigeria.'
+  },
+  {
+    question: 'Is Fajimi Adebayo Suraj a registered surveyor?',
+    answer:
+      'Yes. He is registered with the Surveyors Council of Nigeria (SURCON) under registration number ' +
+      `${principal.surconNumber} and is a corporate member of the Nigerian Institution of Surveyors (mnis). ` +
+      'His status can be checked on SURCON’s public verification register.'
+  },
+  {
+    question: 'What does Fajimi Adebayo Suraj do at Sourceline Limited?',
+    answer:
+      'As CEO and Principal Surveyor he directs the firm’s boundary surveys, estate layouts, topographic and engineering ' +
+      'surveys and geoinformatics consultancy. Survey plans issued by the firm are signed and sealed under his registration.'
+  },
+  {
+    question: 'Which professional bodies does he belong to?',
+    answer:
+      'He is a corporate member of the Nigerian Institution of Surveyors (NIS) and a verified Full Member of the ' +
+      'Association of Private Practising Surveyors of Nigeria (APPSN), Lagos Branch.'
+  },
+  {
+    question: 'Where is Fajimi Adebayo Suraj based?',
+    answer:
+      'He runs Sourceline Limited from its office at Crown Court Terrace, Vintage Estate, behind Mobil Petrol Station, ' +
+      'Sangotedo, Lagos, Nigeria. The firm’s projects cover Lagos and other states in Nigeria.'
+  },
+  {
+    question: 'How can I consult Fajimi Adebayo Suraj about a survey?',
+    answer:
+      'Through Sourceline Limited: call or WhatsApp +234 803 461 8227, email sourcelineltd@gmail.com, or submit the ' +
+      'enquiry form on the Contact page. Consultations are booked through the firm’s office.'
   }
 ];

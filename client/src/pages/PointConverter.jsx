@@ -35,6 +35,7 @@ import {
   ArrowsOut
 } from '@phosphor-icons/react';
 import { API_URL } from '../config';
+import SEO from '../components/SEO';
 import ShapePlotViewer from '../components/ShapePlotViewer';
 import { readXyzColumns } from '../utils/surveyPointColumns';
 
@@ -1029,6 +1030,7 @@ const PointConverter = () => {
 
   return (
     <div className="pt-28 pb-20 bg-slate-50 min-h-screen">
+      <SEO />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Header Section */}

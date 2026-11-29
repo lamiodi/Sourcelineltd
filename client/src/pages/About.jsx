@@ -4,7 +4,7 @@ import { CheckCircle, ShieldCheck, Ruler, MapTrifold as Map, Medal as Award, Use
 import { Link } from 'react-router-dom';
 import SEO from '../components/SEO';
 import useScrollReveal from '../hooks/useScrollReveal';
-import { team as teamData } from '../data';
+import { principal, team as teamData } from '../data';
 
 /* useScrollReveal imported from shared hooks */
 
@@ -21,7 +21,7 @@ const About = () => {
 
   const milestones = [
     { year: '2015 - 2018', event: 'Initial professional field operations in precision cadastral surveying and engineering control before corporate incorporation.' },
-    { year: '2019', event: 'Incorporated on March 27, 2019 as Sourceline Limited (RC - 1572232) under CAMA, practicing under the statutory direction of Surv. Fajimi S. Adebayo (SURCON No. 5073, mnis).' },
+    { year: '2019', event: `Incorporated on March 27, 2019 as Sourceline Limited (RC - 1572232) under CAMA, practicing under the statutory direction of ${principal.displayName} (SURCON No. ${principal.surconNumber}).` },
     { year: '2020 - 2021', event: 'Expanded into large-scale geodetic control and digital terrain modeling for civil engineering and real estate developments.' },
     { year: '2022 - 2023', event: 'Completed major cadastral layout surveys and boundary demarcations along the rapidly developing Lekki-Epe economic corridor.' },
     { year: '2024 - 2026', event: 'Surpassed 200+ statutory survey projects and record copy lodgments with total regulatory compliance across Lagos and neighbouring states.' },
@@ -29,10 +29,7 @@ const About = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title="About Us"
-        description="Learn about Sourceline Limited (RC-1572232) and the professional surveying practice supervised by Surv. Fajimi S. Adebayo (SURCON Reg. No. 5073, mnis) in Lagos, Nigeria."
-      />
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-28 md:py-44 overflow-hidden bg-secondary">
@@ -40,7 +37,7 @@ const About = () => {
         <div className="absolute inset-0">
           <img
             src="/images/dji_fly_20260128_125236_0_1769601156568_photo_low_quality.jpg.jpeg"
-            alt="About Hero"
+            alt="Aerial view of a surveyed development site in Lagos"
             className="w-full h-full object-cover opacity-25 animate-ken-burns"
           />
         </div>
@@ -163,7 +160,7 @@ const About = () => {
               <div className="relative rounded-3xl overflow-hidden shadow-elevated img-zoom">
                 <img
                   src="/images/IMG-20260113-WA0012.jpg.jpeg"
-                  alt="CEO Sourceline"
+                  alt="Sourceline Limited surveyors on site with a total station"
                   className="w-full h-[400px] md:h-[550px] object-cover"
                   loading="lazy"
                 />
@@ -176,8 +173,8 @@ const About = () => {
                     <Award className="h-6 w-6 text-white" />
                   </div>
                   <div>
-                    <p className="font-bold text-secondary text-sm">SURCON No. 5073</p>
-                    <p className="text-gray-400 text-xs text-primary font-medium">Surv. Fajimi S. Adebayo, mnis</p>
+                    <p className="font-bold text-secondary text-sm">SURCON No. {principal.surconNumber}</p>
+                    <p className="text-gray-400 text-xs text-primary font-medium">{principal.displayName}</p>
                   </div>
                 </div>
               </div>
@@ -186,11 +183,11 @@ const About = () => {
             <div className="reveal-right text-center lg:text-left flex flex-col items-center lg:items-start">
               <span className="section-label justify-center lg:justify-start">Leadership</span>
               <h2 className="text-4xl md:text-5xl font-display font-bold text-secondary mb-6 mt-3 leading-tight">
-                Principal Surveyor:<br /> <span className="text-secondary opacity-90">Surv. Fajimi S. Adebayo, mnis</span>
+                Principal Surveyor:<br /> <span className="text-secondary opacity-90">{principal.displayName}</span>
               </h2>
               <div className="prose prose-lg text-slate-600 mb-8 max-w-prose">
                 <p>
-                  Principal Surveyor and Managing Director of Sourceline Limited. Registered with the Surveyors Council of Nigeria (SURCON Reg. No. 5073) and a corporate member of the Nigerian Institution of Surveyors (mnis), he exercises statutory oversight over all boundary surveys, cadastral beaconing, and geoinformatics consultancy.
+                  {principal.name} is Principal Surveyor and Managing Director of Sourceline Limited. Registered with the Surveyors Council of Nigeria (SURCON Reg. No. {principal.surconNumber}) and a corporate member of the Nigerian Institution of Surveyors ({principal.postNominals}), he exercises statutory oversight over all boundary surveys, cadastral beaconing, and geoinformatics consultancy.
                 </p>
                 <p className="mt-4">
                   Operating with strict adherence to the SURCON Code of Professional Ethics, all survey plans executed under his supervision are tied to statutory geodetic control networks and formally lodged with the relevant State Cadastral Archives.
@@ -211,6 +208,13 @@ const About = () => {
                   <div className="text-gray-400 text-[10px] md:text-xs font-medium mt-1 leading-tight">NIS Member</div>
                 </div>
               </div>
+
+              <Link
+                to={principal.url}
+                className="mt-8 inline-flex items-center gap-2 bg-secondary text-white px-7 py-3.5 rounded-2xl font-bold text-sm uppercase tracking-wider hover:bg-primary transition-colors duration-300 group"
+              >
+                Read the full profile of {principal.displayName} <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
+              </Link>
             </div>
           </div>
         </div>

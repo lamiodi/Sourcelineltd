@@ -8,22 +8,22 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest"
+    "test": "vitest",
+    "compress-images": "node scripts/compress-images.mjs",
+    "generate-brand-assets": "node scripts/generate-brand-assets.mjs",
+    "share-images": "node scripts/build-share-images.mjs",
+    "prerender": "node scripts/prerender-head.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
     "@supabase/supabase-js": "^2.93.3",
-    "date-fns": "^4.1.0",
     "framer-motion": "^12.38.0",
     "gsap": "^3.14.2",
-    "html2canvas": "^1.4.1",
-    "jspdf": "^4.2.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-helmet-async": "^2.0.5",
     "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.13.0",
-    "uuid": "^14.0.0"
+    "react-router-dom": "^7.13.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
@@ -40,6 +40,7 @@
     "globals": "^16.5.0",
     "jsdom": "^28.1.0",
     "postcss": "^8.5.6",
+    "sharp": "^0.35.6",
     "tailwindcss": "^3.4.17",
     "vite": "^7.2.4",
     "vitest": "^4.0.18"

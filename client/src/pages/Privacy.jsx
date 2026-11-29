@@ -28,11 +28,7 @@ const Privacy = () => {
 
   return (
     <div className="font-sans">
-      <SEO
-        title="Privacy Policy"
-        description="Privacy Policy for Sourceline Limited. How we collect, use, and protect your data."
-        keywords="privacy policy, data protection, sourceline terms"
-      />
+      <SEO />
 
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-28 overflow-hidden bg-secondary">

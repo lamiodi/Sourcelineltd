@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom';
 import { House as Home, ArrowLeft, MapPin, ArrowRight } from '@phosphor-icons/react';
+import SEO from '../components/SEO';
 
 const NotFound = () => {
   return (
     <div className="min-h-screen bg-secondary flex flex-col justify-center items-center px-4 sm:px-6 lg:px-8 text-center relative overflow-hidden">
+      <SEO title="Page Not Found" noindex />
       {/* Decorative elements */}
       <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[120px] translate-x-1/3 -translate-y-1/3 pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-primary/5 rounded-full blur-[100px] -translate-x-1/3 translate-y-1/3 pointer-events-none" />
@@ -52,7 +54,7 @@ const NotFound = () => {
           <div className="flex flex-wrap justify-center gap-3">
             {[
               { name: 'Services', path: '/services' },
-              { name: 'Portfolio', path: '/portfolio' },
+              { name: 'Projects', path: '/portfolio' },
               { name: 'Contact', path: '/contact' },
             ].map((link) => (
               <Link

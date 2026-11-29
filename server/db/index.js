@@ -93,6 +93,9 @@ const ensureSchema = async () => {
         is_active BOOLEAN DEFAULT TRUE
       );
 
+      ALTER TABLE contacts
+        ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending';
+
       CREATE TABLE IF NOT EXISTS team_members (
         id SERIAL PRIMARY KEY,
         name TEXT NOT NULL,
@@ -138,11 +141,22 @@ const ensureSchema = async () => {
     // Ensure default admin account exists
     const userCount = await pool.query('SELECT COUNT(*) FROM users');
     if (Number(userCount.rows[0]?.count || 0) === 0) {
-      const hash = await bcrypt.hash('password123', 10);
-      await pool.query(
-        'INSERT INTO users (username, password_hash) VALUES ($1, $2) ON CONFLICT (username) DO NOTHING',
-        ['admin', hash]
-      );
+      // Seeding is disabled by default for security (this repo is public).
+      // To create the first admin on a fresh database, temporarily set
+      // SEED_DEFAULT_ADMIN=true (plus SEED_ADMIN_USERNAME / SEED_ADMIN_PASSWORD),
+      // restart once, then remove the variables.
+      if (process.env.SEED_DEFAULT_ADMIN === 'true') {
+        const username = process.env.SEED_ADMIN_USERNAME || 'admin';
+        const password = process.env.SEED_ADMIN_PASSWORD || 'password123';
+        const hash = await bcrypt.hash(password, 10);
+        await pool.query(
+          'INSERT INTO users (username, password_hash) VALUES ($1, $2) ON CONFLICT (username) DO NOTHING',
+          [username, hash]
+        );
+        console.warn(`[DB] Seeded default admin "${username}" — change this password immediately.`);
+      } else {
+        console.warn('[DB] users table is empty and default admin seeding is disabled. Set SEED_DEFAULT_ADMIN=true (with SEED_ADMIN_USERNAME / SEED_ADMIN_PASSWORD) once to create the first admin.');
+      }
     }
   } catch (err) {
     console.warn('[DB] Schema check warning:', err.message);

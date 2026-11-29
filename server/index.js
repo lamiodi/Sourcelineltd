@@ -32,13 +32,14 @@ const teamRoutes = require('./routes/team');
 const blogRoutes = require('./routes/blog');
 const newsletterRoutes = require('./routes/newsletter');
 const dailyReportRoutes = require('./routes/dailyReports');
-const quotationRoutes = require('./routes/quotations');
 const fieldTransferRoutes = require('./routes/fieldTransfer');
 const { initCronJobs } = require('./cron/dailyReportCron');
+const { initDbKeepAlive } = require('./cron/dbKeepAliveCron');
 
 // Initialize Cron Jobs
 if (process.env.NODE_ENV !== 'test') {
   initCronJobs();
+  initDbKeepAlive();
 }
 
 // CORS Configuration
@@ -77,7 +78,6 @@ app.use('/api/team', teamRoutes);
 app.use('/api/blog', blogRoutes);
 app.use('/api/newsletter', newsletterRoutes);
 app.use('/api/daily-reports', dailyReportRoutes);
-app.use('/api/quotations', quotationRoutes);
 app.use('/api/field-transfer', fieldTransferRoutes);
 
 app.get('/', (req, res) => {
