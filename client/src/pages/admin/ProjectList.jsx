@@ -203,9 +203,12 @@ const ProjectList = () => {
         <ul className="divide-y divide-gray-200">
           {projects.map((project, index) => {
             const coverImg = project.image || (Array.isArray(project.gallery) ? project.gallery[0] : '');
-            const imageCount = Array.isArray(project.gallery) && project.gallery.length > 0
-              ? project.gallery.length
-              : (project.image ? 1 : 0);
+            const extraCount = Array.isArray(project.gallery)
+              ? project.gallery.filter((img) => img && img !== coverImg).slice(0, 6).length
+              : 0;
+            const mediaLabel = coverImg
+              ? `Cover + ${extraCount}/6 extra`
+              : 'No photos';
 
             return (
               <li key={project.id}>
@@ -242,7 +245,7 @@ const ProjectList = () => {
                         </span>
                         <span className="inline-flex items-center gap-1 text-gray-400">
                           <Images className="h-3.5 w-3.5" />
-                          {imageCount} {imageCount === 1 ? 'photo' : 'photos'}
+                          {mediaLabel}
                         </span>
                       </div>
                     </div>

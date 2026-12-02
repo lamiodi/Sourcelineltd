@@ -97,6 +97,13 @@ export const projects = [
     category: "Residential",
     location: "Epe, Lagos",
     image: "/images/20250516_111224.jpg.jpeg",
+    gallery: [
+      "/images/20250516_111224.jpg.jpeg",
+      "/images/isimi/WhatsApp Image 2026-02-10 at 3.16.20 PM.jpeg",
+      "/images/isimi/WhatsApp Image 2026-02-10 at 3.30.16 PM (1).jpeg",
+      "/images/isimi/WhatsApp Image 2026-02-10 at 3.30.20 PM (1).jpeg",
+      "/images/isimi/WhatsApp Image 2026-02-10 at 3.30.21 PM (1).jpeg"
+    ],
     description: "Topographic and boundary survey for the Isimi Lagos resort and residential estate, covering terrain mapping, contour analysis, and plot delineation across the expansive waterfront development.",
     details: "Isimi Lagos is a premium waterfront resort and residential estate located in Epe, Lagos. Sourceline Limited was engaged to carry out a comprehensive topographic and boundary survey of the entire development area. Our scope included detailed contour mapping to inform drainage design and Finished Floor Level recommendations, precise perimeter boundary definition to secure the estate's land title documentation, and individual plot demarcation for the master plan layout. The project's waterfront location required careful elevation profiling to assess flood risk zones and inform the civil engineering design. All deliverables were prepared to SURCON standards and submitted alongside the planning application.",
     services: ["Topographic Survey", "Boundary Demarcation", "Contour Mapping", "Flood Risk Assessment", "Plot Delineation", "Survey Plan Production"]

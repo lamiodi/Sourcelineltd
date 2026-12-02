@@ -120,16 +120,18 @@ const ProjectDetail = () => {
         );
     }
 
-    const projectImage =
+    const coverImage =
         project.image ||
         (Array.isArray(project.gallery) && project.gallery.length > 0 ? project.gallery[0] : '') ||
         '/images/project-placeholder.png';
 
-    // Build gallery: use exact ranked gallery order when multiple images exist
-    const galleryImages = Array.isArray(project.gallery) && project.gallery.length > 0
-        ? project.gallery
-        : [projectImage];
+    // 1 Cover Image + up to 6 Extra Gallery Images (max 7 total)
+    const extraImages = Array.isArray(project.gallery)
+        ? project.gallery.filter((img) => img && img !== coverImage).slice(0, 6)
+        : [];
+    const galleryImages = [coverImage, ...extraImages];
     const hasMultipleGalleryImages = galleryImages.length > 1;
+    const safeGalleryIndex = activeGalleryIndex < galleryImages.length ? activeGalleryIndex : 0;
 
     return (
         <div className="font-sans">
@@ -148,7 +150,7 @@ const ProjectDetail = () => {
             {/* ─── PAGE HERO ───────────────────────────────────────── */}
             <section className="relative py-20 md:py-28 overflow-hidden bg-secondary">
                 <div className="absolute inset-0">
-                    <img src={projectImage} alt={project.title}
+                    <img src={coverImage} alt={project.title}
                         className="w-full h-full object-cover opacity-20" />
                 </div>
                 <div className="absolute inset-0 bg-gradient-to-br from-secondary via-secondary/95 to-secondary-light" />
@@ -182,22 +184,24 @@ const ProjectDetail = () => {
                     {/* Main Image */}
                     <div className="relative rounded-3xl overflow-hidden shadow-elevated group">
                         <img
-                            src={galleryImages[activeGalleryIndex]}
-                            alt={`${project.title} - Image ${activeGalleryIndex + 1}`}
+                            src={galleryImages[safeGalleryIndex]}
+                            alt={`${project.title} - ${safeGalleryIndex === 0 ? 'Cover Photo' : `Extra Photo ${safeGalleryIndex}`}`}
                             className="w-full h-[300px] md:h-[500px] lg:h-[600px] object-cover transition-opacity duration-500"
                         />
 
-                        {/* Image counter badge & controls (only when multiple images exist) */}
+                        {/* Image counter badge & controls (only when extra images exist) */}
                         {hasMultipleGalleryImages && (
                             <>
-                                <div className="absolute top-4 right-4 bg-black/50 backdrop-blur-sm text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5">
-                                    <Camera className="h-3.5 w-3.5" />
-                                    {activeGalleryIndex + 1} / {galleryImages.length}
+                                <div className="absolute top-4 right-4 bg-black/60 backdrop-blur-sm text-white text-xs font-bold px-3.5 py-1.5 rounded-lg flex items-center gap-1.5">
+                                    <Camera className="h-3.5 w-3.5 text-primary" />
+                                    {safeGalleryIndex === 0
+                                        ? `Cover Photo · 1 / ${galleryImages.length}`
+                                        : `Extra Photo ${safeGalleryIndex} of ${extraImages.length}`}
                                 </div>
 
                                 <button
                                     type="button"
-                                    onClick={() => setActiveGalleryIndex(p => (p - 1 + galleryImages.length) % galleryImages.length)}
+                                    onClick={() => setActiveGalleryIndex((safeGalleryIndex - 1 + galleryImages.length) % galleryImages.length)}
                                     className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/80 backdrop-blur-sm rounded-xl flex items-center justify-center text-secondary hover:bg-white hover:scale-105 transition-all opacity-0 group-hover:opacity-100 shadow-md"
                                     aria-label="Previous image"
                                 >
@@ -205,7 +209,7 @@ const ProjectDetail = () => {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => setActiveGalleryIndex(p => (p + 1) % galleryImages.length)}
+                                    onClick={() => setActiveGalleryIndex((safeGalleryIndex + 1) % galleryImages.length)}
                                     className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/80 backdrop-blur-sm rounded-xl flex items-center justify-center text-secondary hover:bg-white hover:scale-105 transition-all opacity-0 group-hover:opacity-100 shadow-md"
                                     aria-label="Next image"
                                 >
@@ -215,24 +219,32 @@ const ProjectDetail = () => {
                         )}
                     </div>
 
-                    {/* Thumbnail Strip */}
+                    {/* Cover + Up to 6 Extra Thumbnails Grid */}
                     {hasMultipleGalleryImages && (
-                        <div className="flex gap-2 mt-4 overflow-x-auto pb-2 scrollbar-hide">
+                        <div className="grid grid-cols-4 sm:grid-cols-7 gap-2.5 mt-4">
                             {galleryImages.map((img, idx) => (
                                 <button
-                                    key={idx}
+                                    key={`${img}-${idx}`}
                                     type="button"
                                     onClick={() => setActiveGalleryIndex(idx)}
-                                    className={`shrink-0 rounded-xl overflow-hidden border-2 transition-all duration-300 ${idx === activeGalleryIndex
-                                            ? 'border-primary shadow-md scale-105'
-                                            : 'border-transparent opacity-60 hover:opacity-100'
-                                        }`}
+                                    className={`relative rounded-xl overflow-hidden border-2 transition-all duration-300 aspect-[4/3] ${
+                                        idx === safeGalleryIndex
+                                            ? 'border-primary shadow-md scale-[1.03]'
+                                            : 'border-transparent opacity-65 hover:opacity-100'
+                                    }`}
                                 >
                                     <img
                                         src={img}
-                                        alt={`${project.title} thumbnail ${idx + 1}`}
-                                        className="w-20 h-14 md:w-24 md:h-16 object-cover"
+                                        alt={`${project.title} ${idx === 0 ? 'cover thumbnail' : `extra thumbnail ${idx}`}`}
+                                        className="w-full h-full object-cover"
+                                        loading="lazy"
+                                        decoding="async"
                                     />
+                                    {idx === 0 && (
+                                        <span className="absolute bottom-1 left-1 bg-primary text-white text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded">
+                                            Cover
+                                        </span>
+                                    )}
                                 </button>
                             ))}
                         </div>

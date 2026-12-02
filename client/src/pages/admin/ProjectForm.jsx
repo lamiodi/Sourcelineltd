@@ -10,10 +10,27 @@ import {
   Images,
   UploadSimple,
   Trophy,
+  Image as ImageIcon,
 } from '@phosphor-icons/react';
 import { API_URL } from '../../config';
 import { projects as staticProjectsData, services as staticServicesData } from '../../data';
 import { clearProjectsCache } from '../../utils/projectsCache';
+
+const MAX_EXTRA_IMAGES = 6;
+
+const EXTRA_SITE_PHOTOS = [
+  '/images/isimi/WhatsApp Image 2026-02-10 at 3.16.20 PM.jpeg',
+  '/images/isimi/WhatsApp Image 2026-02-10 at 3.30.16 PM (1).jpeg',
+  '/images/isimi/WhatsApp Image 2026-02-10 at 3.30.20 PM (1).jpeg',
+  '/images/isimi/WhatsApp Image 2026-02-10 at 3.30.21 PM (1).jpeg',
+  '/images/d/WhatsApp Image 2026-04-05 at 7.34.35 PM.jpeg',
+  '/images/d/WhatsApp Image 2026-04-05 at 7.34.35 PM (1).jpeg',
+  '/images/d/WhatsApp Image 2026-04-05 at 7.34.36 PM.jpeg',
+  '/images/d/WhatsApp Image 2026-04-05 at 7.34.36 PM (1).jpeg',
+  '/images/newpic/tinywow_IMG_5654_89632580.jpg',
+  '/images/newpic/tinywow_IMG_5705_89632600.jpg',
+  '/images/newpic/tinywow_IMG_5721_89632628.jpg',
+];
 
 function normalizeUniqueImages(list) {
   const seen = new Set();
@@ -42,7 +59,8 @@ const ProjectForm = () => {
     display_order: '',
     servicesText: '',
   });
-  const [images, setImages] = useState([]);
+  const [coverImage, setCoverImage] = useState('');
+  const [extraImages, setExtraImages] = useState([]);
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [showSitePhotos, setShowSitePhotos] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
@@ -54,6 +72,7 @@ const ProjectForm = () => {
     const all = [
       ...staticProjectsData.map((p) => p.image),
       ...staticServicesData.map((s) => s.image),
+      ...EXTRA_SITE_PHOTOS,
     ].filter((img) => img && img.startsWith('/images/') && img !== '/images/project-placeholder.png');
     return normalizeUniqueImages(all);
   }, []);
@@ -67,10 +86,10 @@ const ProjectForm = () => {
         const data = await response.json();
 
         const loadedGallery = Array.isArray(data.gallery) ? data.gallery : [];
-        const combinedImages = normalizeUniqueImages([
-          ...(data.image ? [data.image] : []),
-          ...loadedGallery,
-        ]);
+        const cover = String(data.image || loadedGallery[0] || '').trim();
+        const extras = normalizeUniqueImages(
+          loadedGallery.filter((img) => img && String(img).trim() !== cover)
+        ).slice(0, MAX_EXTRA_IMAGES);
 
         setFormData({
           title: data.title || '',
@@ -81,7 +100,8 @@ const ProjectForm = () => {
           display_order: data.display_order && Number(data.display_order) > 0 ? String(data.display_order) : '',
           servicesText: Array.isArray(data.services) ? data.services.join(', ') : '',
         });
-        setImages(combinedImages);
+        setCoverImage(cover);
+        setExtraImages(extras);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -98,34 +118,66 @@ const ProjectForm = () => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleUploadFiles = async (e) => {
+  const uploadSingleFile = async (file) => {
+    const token = localStorage.getItem('token');
+    const body = new FormData();
+    body.append('imageFile', file);
+    const res = await fetch(`${API_URL}/projects/upload-image`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body,
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || `Failed to upload ${file.name}`);
+    }
+    const data = await res.json();
+    return data?.url || '';
+  };
+
+  const handleUploadCover = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImages(true);
+    setError(null);
+    try {
+      const url = await uploadSingleFile(file);
+      if (url) {
+        setCoverImage(url);
+        setExtraImages((prev) => prev.filter((img) => img !== url));
+      }
+    } catch (err) {
+      setError(err.message || 'Cover image upload failed');
+    } finally {
+      setUploadingImages(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleUploadExtraFiles = async (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
+    const remaining = MAX_EXTRA_IMAGES - extraImages.length;
+    if (remaining <= 0) {
+      setError(`Maximum of ${MAX_EXTRA_IMAGES} extra images reached. Remove one before adding another.`);
+      e.target.value = '';
+      return;
+    }
+
+    const toUpload = files.slice(0, remaining);
     setUploadingImages(true);
     setError(null);
 
     try {
-      const token = localStorage.getItem('token');
       const uploadedUrls = [];
-
-      for (const file of files) {
-        const body = new FormData();
-        body.append('imageFile', file);
-        const res = await fetch(`${API_URL}/projects/upload-image`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          body,
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.message || `Failed to upload ${file.name}`);
-        }
-        const data = await res.json();
-        if (data?.url) uploadedUrls.push(data.url);
+      for (const file of toUpload) {
+        const url = await uploadSingleFile(file);
+        if (url && url !== coverImage) uploadedUrls.push(url);
       }
-
-      setImages((prev) => normalizeUniqueImages([...prev, ...uploadedUrls]));
+      setExtraImages((prev) =>
+        normalizeUniqueImages([...prev, ...uploadedUrls]).slice(0, MAX_EXTRA_IMAGES)
+      );
     } catch (err) {
       setError(err.message || 'Image upload failed');
     } finally {
@@ -134,38 +186,67 @@ const ProjectForm = () => {
     }
   };
 
-  const handleAddImageUrl = () => {
+  const handleAddExtraImageUrl = () => {
     const trimmed = imageUrlInput.trim();
     if (!trimmed) return;
-    setImages((prev) => normalizeUniqueImages([...prev, trimmed]));
+    if (extraImages.length >= MAX_EXTRA_IMAGES) {
+      setError(`Maximum of ${MAX_EXTRA_IMAGES} extra images reached.`);
+      return;
+    }
+    if (trimmed === coverImage) {
+      setImageUrlInput('');
+      return;
+    }
+    setError(null);
+    setExtraImages((prev) =>
+      normalizeUniqueImages([...prev, trimmed]).slice(0, MAX_EXTRA_IMAGES)
+    );
     setImageUrlInput('');
   };
 
-  const handleAddSitePhoto = (photoPath) => {
-    setImages((prev) => normalizeUniqueImages([...prev, photoPath]));
+  const handlePickSitePhoto = (photoPath) => {
+    setError(null);
+    if (!coverImage) {
+      setCoverImage(photoPath);
+      return;
+    }
+    if (photoPath === coverImage || extraImages.includes(photoPath)) return;
+    if (extraImages.length >= MAX_EXTRA_IMAGES) {
+      setError(`Maximum of ${MAX_EXTRA_IMAGES} extra images reached.`);
+      return;
+    }
+    setExtraImages((prev) =>
+      normalizeUniqueImages([...prev, photoPath]).slice(0, MAX_EXTRA_IMAGES)
+    );
   };
 
-  const moveImage = (index, direction) => {
+  const moveExtraImage = (index, direction) => {
     const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= images.length) return;
-    setImages((prev) => {
+    if (targetIndex < 0 || targetIndex >= extraImages.length) return;
+    setExtraImages((prev) => {
       const next = [...prev];
       [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
       return next;
     });
   };
 
-  const setAsCoverImage = (index) => {
-    if (index <= 0 || index >= images.length) return;
-    setImages((prev) => {
+  const promoteExtraToCover = (index) => {
+    if (index < 0 || index >= extraImages.length) return;
+    const promoted = extraImages[index];
+    const previousCover = coverImage;
+    setCoverImage(promoted);
+    setExtraImages((prev) => {
       const next = [...prev];
-      const [chosen] = next.splice(index, 1);
-      return [chosen, ...next];
+      if (previousCover) {
+        next[index] = previousCover;
+        return normalizeUniqueImages(next).slice(0, MAX_EXTRA_IMAGES);
+      }
+      return next.filter((_, i) => i !== index);
     });
   };
 
-  const removeImage = (index) => {
-    setImages((prev) => prev.filter((_, idx) => idx !== index));
+  const removeExtraImage = (index) => {
+    setExtraImages((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const adjustProjectRank = (delta) => {
@@ -189,14 +270,20 @@ const ProjectForm = () => {
         .map((s) => s.trim())
         .filter(Boolean);
 
+      const cleanCover = coverImage.trim();
+      const cleanExtras = normalizeUniqueImages(
+        extraImages.filter((img) => img && img !== cleanCover)
+      ).slice(0, MAX_EXTRA_IMAGES);
+      const combinedGallery = cleanCover ? [cleanCover, ...cleanExtras] : cleanExtras;
+
       const submitData = new FormData();
       submitData.append('title', formData.title);
       submitData.append('category', formData.category);
       submitData.append('location', formData.location);
       submitData.append('description', formData.description);
       submitData.append('details', formData.details || '');
-      submitData.append('image', images[0] || '');
-      submitData.append('gallery', JSON.stringify(images));
+      submitData.append('image', combinedGallery[0] || '');
+      submitData.append('gallery', JSON.stringify(combinedGallery));
       submitData.append('services', JSON.stringify(parsedServices));
       if (formData.display_order !== '') {
         submitData.append('display_order', String(Math.max(0, Number.parseInt(formData.display_order, 10) || 0)));
@@ -227,6 +314,9 @@ const ProjectForm = () => {
   if (loadingProject) {
     return <div className="p-6 text-sm text-gray-500">Loading project details...</div>;
   }
+
+  const allSlots = Array.from({ length: MAX_EXTRA_IMAGES }, (_, i) => extraImages[i] || null);
+  const remainingExtraSlots = MAX_EXTRA_IMAGES - extraImages.length;
 
   return (
     <div>
@@ -348,120 +438,210 @@ const ProjectForm = () => {
               </p>
             </div>
 
-            {/* ─── Images & Image Ranking Manager ─── */}
-            <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-4">
+            {/* ─── Cover Image (1) + Extra Gallery Images (6) ─── */}
+            <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
                     <Images className="h-4 w-4 text-primary" />
-                    Project Images &amp; Image Ranking ({images.length})
+                    Project Media — 1 Cover Image + 6 Extra Gallery Images
                   </h4>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Image #1 is the Cover photo shown on cards and heroes. Additional images appear in the project gallery in this exact order.
+                    Cover photo appears on project cards and hero banners. Add up to 6 extra photos for the project gallery.
                   </p>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-white border border-gray-200 text-gray-700">
+                  Cover: {coverImage ? '1/1' : '0/1'} · Extra Images: {extraImages.length} / {MAX_EXTRA_IMAGES}
+                </span>
+              </div>
+
+              {/* Cover Image Card */}
+              <div className="bg-white border-2 border-primary/30 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
+                    <Star className="h-3.5 w-3.5" weight="fill" />
+                    Cover Image (1 of 1)
+                  </span>
+                  {coverImage && (
+                    <button
+                      type="button"
+                      onClick={() => setCoverImage('')}
+                      className="text-xs font-medium text-red-600 hover:text-red-800 inline-flex items-center gap-1"
+                    >
+                      <Trash className="h-3.5 w-3.5" /> Clear Cover
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                  {coverImage ? (
+                    <img
+                      src={coverImage}
+                      alt="Project cover preview"
+                      className="h-28 w-44 rounded-lg object-cover border border-gray-200 shrink-0"
+                    />
+                  ) : (
+                    <div className="h-28 w-44 rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 flex flex-col items-center justify-center text-gray-400 shrink-0">
+                      <ImageIcon className="h-7 w-7 mb-1" />
+                      <span className="text-[11px] font-medium">No Cover Set</span>
+                    </div>
+                  )}
+
+                  <div className="flex-1 w-full space-y-2.5">
+                    <div>
+                      <label htmlFor="coverImageUrl" className="block text-xs font-medium text-gray-700 mb-1">
+                        Cover Image Path or URL
+                      </label>
+                      <input
+                        type="text"
+                        id="coverImageUrl"
+                        value={coverImage}
+                        onChange={(e) => setCoverImage(e.target.value)}
+                        placeholder="/images/... or https://..."
+                        className="w-full border border-gray-300 rounded-md shadow-sm py-1.5 px-3 text-sm bg-white focus:outline-none focus:ring-primary focus:border-primary"
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-primary text-white text-xs font-semibold cursor-pointer hover:bg-primary/90 transition-colors">
+                      <UploadSimple className="h-4 w-4" />
+                      {uploadingImages ? 'Uploading...' : 'Upload Cover Image'}
+                      <input
+                        type="file"
+                        id="coverImageFile"
+                        accept="image/*"
+                        disabled={uploadingImages}
+                        onChange={handleUploadCover}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
                 </div>
               </div>
 
-              {images.length > 0 ? (
-                <ul className="space-y-2.5" aria-label="Ranked project images">
-                  {images.map((imgUrl, idx) => (
-                    <li
-                      key={`${imgUrl}-${idx}`}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-gray-200 rounded-lg p-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          src={imgUrl}
-                          alt={`Project image ${idx + 1}`}
-                          className="h-16 w-24 rounded-md object-cover border border-gray-200 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <span
-                            className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-full mb-1 ${
-                              idx === 0
-                                ? 'bg-primary text-white'
-                                : 'bg-gray-100 text-gray-700'
-                            }`}
-                          >
-                            {idx === 0 ? '#1 Cover Image' : `#${idx + 1} Gallery`}
-                          </span>
-                          <p className="text-xs text-gray-500 truncate max-w-xs sm:max-w-sm" title={imgUrl}>
-                            {imgUrl}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => moveImage(idx, -1)}
-                          disabled={idx === 0}
-                          aria-label={`Move image ${idx + 1} up`}
-                          className="px-2.5 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" /> Up
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveImage(idx, 1)}
-                          disabled={idx === images.length - 1}
-                          aria-label={`Move image ${idx + 1} down`}
-                          className="px-2.5 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" /> Down
-                        </button>
-                        {idx > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setAsCoverImage(idx)}
-                            aria-label={`Set image ${idx + 1} as cover`}
-                            className="px-2.5 py-1.5 text-xs font-medium rounded border border-primary/40 bg-primary/5 text-primary hover:bg-primary/15 inline-flex items-center gap-1"
-                          >
-                            <Star className="h-3.5 w-3.5" weight="fill" /> Set as Cover
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => removeImage(idx)}
-                          aria-label={`Remove image ${idx + 1}`}
-                          className="px-2.5 py-1.5 text-xs font-medium rounded border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 inline-flex items-center gap-1"
-                        >
-                          <Trash className="h-3.5 w-3.5" /> Remove
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="bg-white border border-dashed border-gray-300 rounded-lg p-6 text-center text-xs text-gray-500">
-                  No images added yet. Upload files, paste an image URL, or pick from site photos below.
-                </div>
-              )}
-
-              {/* Upload & Add Controls */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                <div>
-                  <label htmlFor="imageFiles" className="block text-xs font-medium text-gray-700 mb-1">
-                    Upload Image(s)
-                  </label>
-                  <label className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-primary text-white text-xs font-semibold cursor-pointer hover:bg-primary/90 transition-colors">
-                    <UploadSimple className="h-4 w-4" />
-                    {uploadingImages ? 'Uploading...' : 'Select Image Files'}
+              {/* 6 Extra Gallery Slots Grid */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h5 className="text-xs font-bold uppercase tracking-wider text-gray-700">
+                    Extra Gallery Images ({extraImages.length} / {MAX_EXTRA_IMAGES})
+                  </h5>
+                  <label
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                      remainingExtraSlots > 0 && !uploadingImages
+                        ? 'bg-secondary text-white cursor-pointer hover:bg-secondary/90'
+                        : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <UploadSimple className="h-3.5 w-3.5" />
+                    {uploadingImages
+                      ? 'Uploading...'
+                      : remainingExtraSlots > 0
+                        ? `Upload Extra Photos (${remainingExtraSlots} left)`
+                        : 'All 6 Extra Slots Full'}
                     <input
                       type="file"
-                      id="imageFiles"
+                      id="extraImageFiles"
                       accept="image/*"
                       multiple
-                      disabled={uploadingImages}
-                      onChange={handleUploadFiles}
+                      disabled={uploadingImages || remainingExtraSlots <= 0}
+                      onChange={handleUploadExtraFiles}
                       className="sr-only"
                     />
                   </label>
                 </div>
 
-                <div>
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+                  role="list"
+                  aria-label="Extra project gallery images"
+                >
+                  {allSlots.map((imgUrl, idx) => (
+                    <div
+                      key={idx}
+                      role="listitem"
+                      className={`rounded-lg p-3 border ${
+                        imgUrl
+                          ? 'bg-white border-gray-200'
+                          : 'bg-white/60 border-dashed border-gray-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                          Extra #{idx + 1}
+                        </span>
+                        {!imgUrl && (
+                          <span className="text-[10px] font-medium text-gray-400">Empty</span>
+                        )}
+                      </div>
+
+                      {imgUrl ? (
+                        <div className="space-y-2.5">
+                          <img
+                            src={imgUrl}
+                            alt={`Extra project image ${idx + 1}`}
+                            className="h-28 w-full rounded-md object-cover border border-gray-100"
+                          />
+                          <p className="text-[11px] text-gray-500 truncate" title={imgUrl}>
+                            {imgUrl}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => moveExtraImage(idx, -1)}
+                              disabled={idx === 0}
+                              aria-label={`Move extra image ${idx + 1} up`}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-0.5"
+                            >
+                              <ArrowUp className="h-3 w-3" /> Up
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveExtraImage(idx, 1)}
+                              disabled={idx === extraImages.length - 1}
+                              aria-label={`Move extra image ${idx + 1} down`}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-0.5"
+                            >
+                              <ArrowDown className="h-3 w-3" /> Down
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => promoteExtraToCover(idx)}
+                              aria-label={`Set extra image ${idx + 1} as cover`}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-primary/40 bg-primary/5 text-primary hover:bg-primary/15 inline-flex items-center gap-0.5"
+                            >
+                              <Star className="h-3 w-3" weight="fill" /> Make Cover
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeExtraImage(idx)}
+                              aria-label={`Remove extra image ${idx + 1}`}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 inline-flex items-center gap-0.5"
+                            >
+                              <Trash className="h-3 w-3" /> Remove
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="h-28 flex flex-col items-center justify-center text-gray-400 gap-2">
+                          <ImageIcon className="h-6 w-6 opacity-50" />
+                          <label className="text-[11px] font-semibold text-primary hover:underline cursor-pointer">
+                            Upload Photo
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={uploadingImages}
+                              onChange={handleUploadExtraFiles}
+                              className="sr-only"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Add Extra Image by URL */}
+                <div className="pt-1">
                   <label htmlFor="imageUrlInput" className="block text-xs font-medium text-gray-700 mb-1">
-                    Add Image by Path or URL
+                    Add Extra Image by Path or URL
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -469,15 +649,21 @@ const ProjectForm = () => {
                       id="imageUrlInput"
                       value={imageUrlInput}
                       onChange={(e) => setImageUrlInput(e.target.value)}
-                      placeholder="/images/... or https://..."
-                      className="flex-1 border border-gray-300 rounded-md shadow-sm py-1.5 px-3 text-sm bg-white focus:outline-none focus:ring-primary focus:border-primary"
+                      disabled={remainingExtraSlots <= 0}
+                      placeholder={
+                        remainingExtraSlots > 0
+                          ? '/images/... or https://...'
+                          : 'Maximum of 6 extra images reached'
+                      }
+                      className="flex-1 border border-gray-300 rounded-md shadow-sm py-1.5 px-3 text-sm bg-white focus:outline-none focus:ring-primary focus:border-primary disabled:bg-gray-100"
                     />
                     <button
                       type="button"
-                      onClick={handleAddImageUrl}
-                      className="px-3 py-1.5 rounded-md bg-secondary text-white text-xs font-semibold hover:bg-secondary/90 inline-flex items-center gap-1 shrink-0"
+                      onClick={handleAddExtraImageUrl}
+                      disabled={remainingExtraSlots <= 0}
+                      className="px-3 py-1.5 rounded-md bg-secondary text-white text-xs font-semibold hover:bg-secondary/90 inline-flex items-center gap-1 shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      <Plus className="h-3.5 w-3.5" /> Add Image
+                      <Plus className="h-3.5 w-3.5" /> Add Extra Image
                     </button>
                   </div>
                 </div>
@@ -495,12 +681,12 @@ const ProjectForm = () => {
                 {showSitePhotos && (
                   <div className="mt-3 grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2 max-h-56 overflow-y-auto p-2 bg-white border border-gray-200 rounded-lg">
                     {sitePhotoChoices.map((photoPath) => {
-                      const alreadyAdded = images.includes(photoPath);
+                      const alreadyAdded = photoPath === coverImage || extraImages.includes(photoPath);
                       return (
                         <button
                           key={photoPath}
                           type="button"
-                          onClick={() => handleAddSitePhoto(photoPath)}
+                          onClick={() => handlePickSitePhoto(photoPath)}
                           title={photoPath}
                           className={`relative rounded-md overflow-hidden border-2 transition-all ${
                             alreadyAdded

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useLayoutEffect } from 'react';
-import { MapPin, ArrowRight, Buildings as Building, CheckCircle, MagnifyingGlass as Search, X } from '@phosphor-icons/react';
+import { MapPin, ArrowRight, Buildings as Building, CheckCircle, MagnifyingGlass as Search, X, Camera } from '@phosphor-icons/react';
 import { Link } from 'react-router-dom';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -271,6 +271,10 @@ const Portfolio = () => {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
                   {featuredProjects.map((project) => {
                     const cardImg = getProjectCardImage(project);
+                    const coverRef = project.image || (Array.isArray(project.gallery) ? project.gallery[0] : '');
+                    const extraCount = Array.isArray(project.gallery)
+                      ? project.gallery.filter((img) => img && img !== coverRef).slice(0, 6).length
+                      : 0;
                     return (
                     <Link key={project.id} to={`/portfolio/${project.id}`} className="project-card group block">
                       <div className="relative rounded-3xl overflow-hidden h-[400px] lg:h-[480px] bg-gray-50">
@@ -298,11 +302,17 @@ const Portfolio = () => {
                         )}
                         <div className="absolute inset-0 bg-gradient-to-t from-secondary/80 via-secondary/20 to-transparent" />
 
-                        {/* Category badge */}
-                        <div className="absolute top-5 left-5 z-10">
+                        {/* Category & photo count badges */}
+                        <div className="absolute top-5 left-5 z-10 flex items-center gap-2">
                           <span className="bg-primary text-white text-[10px] font-bold px-3.5 py-1.5 rounded-xl uppercase tracking-[0.2em] shadow-primary-glow/50">
                             {project.category}
                           </span>
+                          {extraCount > 0 && (
+                            <span className="inline-flex items-center gap-1 bg-secondary/75 backdrop-blur-md text-white text-[10px] font-bold px-2.5 py-1.5 rounded-xl border border-white/15">
+                              <Camera className="h-3 w-3 text-primary" />
+                              {1 + extraCount} Photos
+                            </span>
+                          )}
                         </div>
 
                         {/* Arrow */}
@@ -332,13 +342,23 @@ const Portfolio = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8" style={{ gridAutoFlow: 'dense' }}>
                   {gridProjects.map((project) => {
                     const cardImg = getProjectCardImage(project);
+                    const coverRef = project.image || (Array.isArray(project.gallery) ? project.gallery[0] : '');
+                    const extraCount = Array.isArray(project.gallery)
+                      ? project.gallery.filter((img) => img && img !== coverRef).slice(0, 6).length
+                      : 0;
                     return (
                     <Link key={project.id} to={`/portfolio/${project.id}`} className="project-card group block">
                       <div className="overflow-hidden rounded-2xl mb-5 relative bg-gray-50">
-                        <div className="absolute top-4 left-4 z-10">
+                        <div className="absolute top-4 left-4 z-10 flex items-center gap-2">
                           <span className="bg-primary text-white text-[10px] font-bold px-3 py-1.5 rounded-xl uppercase tracking-[0.18em]">
                             {project.category}
                           </span>
+                          {extraCount > 0 && (
+                            <span className="inline-flex items-center gap-1 bg-secondary/75 backdrop-blur-md text-white text-[10px] font-bold px-2.5 py-1.5 rounded-xl border border-white/15">
+                              <Camera className="h-3 w-3 text-primary" />
+                              {1 + extraCount} Photos
+                            </span>
+                          )}
                         </div>
                         <div className="absolute top-4 right-4 z-10 w-9 h-9 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center opacity-0 -translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-500">
                           <ArrowRight className="h-3.5 w-3.5 text-white -rotate-45" />

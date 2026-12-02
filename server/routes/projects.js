@@ -90,6 +90,9 @@ function parseDisplayOrder(value, fallback = 0) {
   return num;
 }
 
+const MAX_EXTRA_IMAGES = 6;
+const MAX_PROJECT_IMAGES = 1 + MAX_EXTRA_IMAGES; // 1 cover + 6 extra gallery images
+
 function dedupeStrings(arr) {
   const seen = new Set();
   const out = [];
@@ -101,6 +104,31 @@ function dedupeStrings(arr) {
     }
   }
   return out;
+}
+
+function normalizeProjectMedia({ uploadedUrl = '', bodyImage, bodyGallery, existingImage = '', existingGallery = [] }) {
+  const rawGallery =
+    bodyGallery !== undefined
+      ? dedupeStrings(parseStringArray(bodyGallery))
+      : dedupeStrings(Array.isArray(existingGallery) ? existingGallery : []);
+
+  let cover = '';
+  if (uploadedUrl) {
+    cover = String(uploadedUrl).trim();
+  } else if (bodyImage !== undefined) {
+    cover = String(bodyImage || '').trim();
+  } else {
+    cover = rawGallery[0] || String(existingImage || '').trim();
+  }
+
+  const extra = rawGallery
+    .filter((img) => img && img !== cover)
+    .slice(0, MAX_EXTRA_IMAGES);
+
+  const gallery = cover ? [cover, ...extra] : extra.slice(0, MAX_PROJECT_IMAGES);
+  const image = gallery[0] || '';
+
+  return { image, gallery };
 }
 
 const sanitizedFileStem = (originalname) => {
@@ -268,14 +296,10 @@ router.post('/sync-defaults', verifyToken, async (req, res) => {
       if (!title || existingTitles.has(title.toLowerCase())) continue;
 
       nextRank += 1;
-      const gallery = dedupeStrings(
-        Array.isArray(proj.gallery) && proj.gallery.length > 0
-          ? proj.gallery
-          : proj.image
-            ? [proj.image]
-            : []
-      );
-      const cover = proj.image || gallery[0] || '';
+      const { image: cover, gallery } = normalizeProjectMedia({
+        bodyImage: proj.image || '',
+        bodyGallery: Array.isArray(proj.gallery) ? proj.gallery : [],
+      });
       const services = parseStringArray(proj.services);
 
       await client.query(
@@ -344,17 +368,11 @@ router.post('/', verifyToken, upload.single('imageFile'), async (req, res) => {
     }
   }
 
-  let gallery = dedupeStrings(parseStringArray(req.body.gallery));
-  let image = '';
-  if (uploadedUrl) {
-    image = uploadedUrl;
-    gallery = dedupeStrings([uploadedUrl, ...gallery]);
-  } else {
-    image = req.body.image || gallery[0] || '';
-    if (image && gallery.length === 0) {
-      gallery = [image];
-    }
-  }
+  const { image, gallery } = normalizeProjectMedia({
+    uploadedUrl,
+    bodyImage: req.body.image,
+    bodyGallery: req.body.gallery,
+  });
 
   const services = dedupeStrings(parseStringArray(req.body.services));
 
@@ -410,22 +428,13 @@ router.put('/:id', verifyToken, upload.single('imageFile'), async (req, res) => 
       }
     }
 
-    let gallery = req.body.gallery !== undefined
-      ? dedupeStrings(parseStringArray(req.body.gallery))
-      : (Array.isArray(existing.gallery) ? existing.gallery : []);
-
-    let image;
-    if (uploadedUrl) {
-      image = uploadedUrl;
-      gallery = dedupeStrings([uploadedUrl, ...gallery]);
-    } else if (req.body.image !== undefined) {
-      image = req.body.image || gallery[0] || '';
-      if (image && req.body.gallery === undefined && gallery.length === 0) {
-        gallery = [image];
-      }
-    } else {
-      image = gallery[0] || existing.image || '';
-    }
+    const { image, gallery } = normalizeProjectMedia({
+      uploadedUrl,
+      bodyImage: req.body.image,
+      bodyGallery: req.body.gallery,
+      existingImage: existing.image,
+      existingGallery: existing.gallery,
+    });
 
     const services = req.body.services !== undefined
       ? dedupeStrings(parseStringArray(req.body.services))

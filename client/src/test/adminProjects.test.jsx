@@ -17,7 +17,7 @@ function createMemoryStorage() {
   };
 }
 
-describe('Admin Project Management — Images & Ranking', () => {
+describe('Admin Project Management — 1 Cover + 6 Extra Images & Ranking', () => {
   let localStore;
   let sessionStore;
 
@@ -38,7 +38,7 @@ describe('Admin Project Management — Images & Ranking', () => {
     vi.restoreAllMocks();
   });
 
-  it('ProjectForm loads gallery & ranking, reorders images, edits rank, saves PUT, and clears cache', async () => {
+  it('ProjectForm loads 1 cover + extra images, swaps cover, enforces 6-extra cap, edits rank, and saves PUT', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, opts = {}) => {
       if (String(url).endsWith('/projects/1') && (!opts.method || opts.method === 'GET')) {
         return {
@@ -81,30 +81,44 @@ describe('Admin Project Management — Images & Ranking', () => {
       expect(screen.getByDisplayValue('Isimi')).toBeInTheDocument();
     });
 
-    // Verify loaded rank
+    // Verify loaded rank and 1 cover + 2/6 extra images
     const rankInput = screen.getByLabelText(/Project Display Rank/i);
     expect(rankInput).toHaveValue(3);
+    expect(screen.getByText(/Cover: 1\/1 · Extra Images: 2 \/ 6/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Cover Image Path or URL/i)).toHaveValue('/images/img-a.jpg');
 
     // Click Top Featured (#1)
     fireEvent.click(screen.getByRole('button', { name: /Top Featured \(#1\)/i }));
     expect(rankInput).toHaveValue(1);
 
-    // Reorder gallery: Set image 2 (/images/img-b.jpg) as Cover
-    fireEvent.click(screen.getByRole('button', { name: /Set image 2 as cover/i }));
+    // Promote Extra #1 (/images/img-b.jpg) to Cover -> old cover (/images/img-a.jpg) swaps into Extra #1
+    fireEvent.click(screen.getByRole('button', { name: /Set extra image 1 as cover/i }));
+    expect(screen.getByLabelText(/Cover Image Path or URL/i)).toHaveValue('/images/img-b.jpg');
 
-    // Add a new image by URL
-    fireEvent.change(screen.getByLabelText(/Add Image by Path or URL/i), {
-      target: { value: 'https://cdn.example.com/new-drone.jpg' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Add Image/i }));
+    const extraList = screen.getByRole('list', { name: /Extra project gallery images/i });
+    expect(within(extraList).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(extraList).getByText('/images/img-a.jpg')).toBeInTheDocument();
 
-    // Remove the 3rd image (/images/img-c.jpg)
-    fireEvent.click(screen.getByRole('button', { name: /Remove image 3/i }));
+    // Fill remaining 4 extra slots up to cap of 6
+    const urlInput = screen.getByLabelText(/Add Extra Image by Path or URL/i);
+    const addBtn = screen.getByRole('button', { name: /Add Extra Image/i });
+    for (const url of [
+      'https://cdn.example.com/extra-3.jpg',
+      'https://cdn.example.com/extra-4.jpg',
+      'https://cdn.example.com/extra-5.jpg',
+      'https://cdn.example.com/extra-6.jpg',
+    ]) {
+      fireEvent.change(urlInput, { target: { value: url } });
+      fireEvent.click(addBtn);
+    }
 
-    const list = screen.getByRole('list', { name: /Ranked project images/i });
-    const items = within(list).getAllByRole('listitem');
-    expect(items).toHaveLength(3);
-    expect(within(items[0]).getByText('/images/img-b.jpg')).toBeInTheDocument();
+    // Cap of 6 extra images reached -> Add button is disabled
+    expect(screen.getByText(/Cover: 1\/1 · Extra Images: 6 \/ 6/i)).toBeInTheDocument();
+    expect(addBtn).toBeDisabled();
+
+    // Remove Extra #2 (/images/img-c.jpg)
+    fireEvent.click(screen.getByRole('button', { name: /Remove extra image 2/i }));
+    expect(screen.getByText(/Cover: 1\/1 · Extra Images: 5 \/ 6/i)).toBeInTheDocument();
 
     // Save project
     fireEvent.click(screen.getByRole('button', { name: /Save Project/i }));
@@ -123,16 +137,34 @@ describe('Admin Project Management — Images & Ranking', () => {
     expect(JSON.parse(body.get('gallery'))).toEqual([
       '/images/img-b.jpg',
       '/images/img-a.jpg',
-      'https://cdn.example.com/new-drone.jpg',
+      'https://cdn.example.com/extra-3.jpg',
+      'https://cdn.example.com/extra-4.jpg',
+      'https://cdn.example.com/extra-5.jpg',
+      'https://cdn.example.com/extra-6.jpg',
     ]);
     expect(body.get('display_order')).toBe('1');
     expect(sessionStore.getItem('sl_projects_cache_v1')).toBeNull();
   });
 
-  it('ProjectList supports live rank reordering and importing default website projects', async () => {
+  it('ProjectList shows Cover + X/6 extra status, supports live rank reordering, and syncs defaults', async () => {
     const dbProjects = [
-      { id: 10, title: 'Alpha Estate', category: 'Residential', location: 'Lekki', image: '/images/a.jpg', display_order: 1 },
-      { id: 11, title: 'Beta Estate', category: 'Commercial', location: 'Epe', image: '/images/b.jpg', display_order: 2 },
+      {
+        id: 10,
+        title: 'Alpha Estate',
+        category: 'Residential',
+        location: 'Lekki',
+        image: '/images/a.jpg',
+        gallery: ['/images/a.jpg', '/images/a2.jpg', '/images/a3.jpg'],
+        display_order: 1,
+      },
+      {
+        id: 11,
+        title: 'Beta Estate',
+        category: 'Commercial',
+        location: 'Epe',
+        image: '/images/b.jpg',
+        display_order: 2,
+      },
     ];
 
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, opts = {}) => {
@@ -168,6 +200,9 @@ describe('Admin Project Management — Images & Ranking', () => {
     await waitFor(() => {
       expect(screen.getByText('Alpha Estate')).toBeInTheDocument();
     });
+
+    expect(screen.getByText('Cover + 2/6 extra')).toBeInTheDocument();
+    expect(screen.getByText('Cover + 0/6 extra')).toBeInTheDocument();
 
     // Move Alpha Estate down -> Beta Estate becomes #1
     fireEvent.click(screen.getByRole('button', { name: /Move Alpha Estate down/i }));
