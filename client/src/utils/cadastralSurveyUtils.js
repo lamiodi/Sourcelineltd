@@ -460,35 +460,106 @@ export const swapPointCoordinates = (points) => {
   }));
 };
 
-// Generate standard AutoCAD DXF R12 / ASCII format with points, labels, and closed boundary.
-// options.labelMode: 'full' (default, point name) | 'number' (trailing digits) | 'code'
-export function generateDxfFile(points, options = { closeLoop: true, textHeight: 2.5 }) {
-  let dxf = `0\nSECTION\n2\nHEADER\n0\nENDSEC\n`;
-  dxf += `0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n3\n`;
-  dxf += `0\nLAYER\n2\nSURVEY_POINTS\n70\n0\n62\n4\n6\nCONTINUOUS\n0\n`;
-  dxf += `LAYER\n2\nSURVEY_LABELS\n70\n0\n62\n2\n6\nCONTINUOUS\n0\n`;
-  dxf += `LAYER\n2\nSURVEY_BOUNDARY\n70\n0\n62\n1\n6\nCONTINUOUS\n0\nENDTAB\n0\nENDSEC\n`;
+// Resolve consistent estate area cluster code for a point (explicit code, else ID prefix, else DEFAULT)
+export const getPointAreaCode = (pt) => {
+  if (!pt) return 'DEFAULT';
+  const code = (pt.code || '').trim().toUpperCase();
+  if (code) return code;
+  const match = (pt.id || pt.name || '').match(/^([a-zA-Z_]+)/);
+  return match ? match[1].toUpperCase() : 'DEFAULT';
+};
+
+// Compute rotated camera pan vector needed to center (targetE, targetN) in the viewport
+export const computeCenterPan = (targetE, targetN, stats, baseScale, northRotation, targetZoom) => {
+  const ux = (targetE - stats.midE) * baseScale;
+  const uy = -(targetN - stats.midN) * baseScale;
+  const theta = -(northRotation * Math.PI) / 180;
+  const rotX = ux * Math.cos(theta) - uy * Math.sin(theta);
+  const rotY = ux * Math.sin(theta) + uy * Math.cos(theta);
+  return { x: -rotX * targetZoom, y: -rotY * targetZoom };
+};
+
+// Pick a clean 1-2-5 * 10^k metric scale bar distance and exact screen pixel width
+export const computeMetricScaleBar = (metersPerPixel, minPx = 65, maxPx = 180) => {
+  if (!Number.isFinite(metersPerPixel) || metersPerPixel <= 0) {
+    return { distance: 10, barWidth: minPx };
+  }
+  const candidates = [];
+  for (let exp = -2; exp <= 6; exp++) {
+    const base = Math.pow(10, exp);
+    candidates.push(1 * base, 2 * base, 5 * base);
+  }
+  let chosenDist = candidates[candidates.length - 1];
+  for (const d of candidates) {
+    if (d / metersPerPixel >= minPx) {
+      chosenDist = d;
+      break;
+    }
+  }
+  const rawWidth = chosenDist / metersPerPixel;
+  const barWidth = Math.min(Math.max(rawWidth, 24), Math.max(maxPx, rawWidth <= maxPx ? rawWidth : maxPx));
+  return { distance: chosenDist, barWidth };
+};
+
+// Generate standard AutoCAD DXF R12 (AC1009) ASCII format with points, labels, and closed POLYLINE boundary.
+// options.labelMode: 'full' (default, point name) | 'number' (trailing digits) | 'code' | 'nameCode'
+export function generateDxfFile(points, options = {}) {
+  const {
+    closeLoop = true,
+    textHeight = 2.5,
+    labelMode = 'full',
+    includeLabels = true
+  } = options || {};
+
+  const parsedHeight = Number(textHeight);
+  const safeHeight = Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : 2.5;
+  const validPoints = (points || []).filter(
+    (p) => Number.isFinite(Number(p?.easting)) && Number.isFinite(Number(p?.northing))
+  );
+
+  let dxf = `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n`;
+  dxf += `0\nSECTION\n2\nTABLES\n`;
+  dxf += `0\nTABLE\n2\nLTYPE\n70\n1\n`;
+  dxf += `0\nLTYPE\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0\n0\nENDTAB\n`;
+  dxf += `0\nTABLE\n2\nLAYER\n70\n3\n`;
+  dxf += `0\nLAYER\n2\nSURVEY_POINTS\n70\n0\n62\n4\n6\nCONTINUOUS\n`;
+  dxf += `0\nLAYER\n2\nSURVEY_LABELS\n70\n0\n62\n2\n6\nCONTINUOUS\n`;
+  dxf += `0\nLAYER\n2\nSURVEY_BOUNDARY\n70\n0\n62\n1\n6\nCONTINUOUS\n0\nENDTAB\n0\nENDSEC\n`;
   dxf += `0\nSECTION\n2\nENTITIES\n`;
 
-  // Draw Point entities
-  points.forEach((p, idx) => {
-    dxf += `0\nPOINT\n8\nSURVEY_POINTS\n10\n${p.easting}\n20\n${p.northing}\n30\n${p.elevation || 0.0}\n`;
-    let label = p.id || p.name || 'PT';
-    if (options.labelMode === 'number') {
-      const m = String(label).match(/(\d+)$/);
-      label = m ? m[1] : String(idx + 1);
-    } else if (options.labelMode === 'code') {
-      label = (p.code && p.code.trim()) || label;
+  // Draw Point entities and optional Text labels
+  validPoints.forEach((p, idx) => {
+    const east = Number(p.easting);
+    const north = Number(p.northing);
+    const elevNum = Number(p.elevation);
+    const elev = Number.isFinite(elevNum) ? elevNum : 0.0;
+
+    dxf += `0\nPOINT\n8\nSURVEY_POINTS\n10\n${p.easting}\n20\n${p.northing}\n30\n${elev}\n`;
+
+    if (includeLabels !== false) {
+      const baseName = p.id || p.name || 'PT';
+      let label = baseName;
+      if (labelMode === 'number') {
+        const m = String(baseName).match(/(\d+)$/);
+        label = m ? m[1] : String(idx + 1);
+      } else if (labelMode === 'code') {
+        label = (p.code && p.code.trim()) || baseName;
+      } else if (labelMode === 'nameCode') {
+        label = p.code && p.code.trim() ? `${baseName} (${p.code.trim()})` : baseName;
+      }
+      dxf += `0\nTEXT\n8\nSURVEY_LABELS\n10\n${(east + 0.8).toFixed(3)}\n20\n${(north + 0.8).toFixed(3)}\n30\n${elev}\n40\n${safeHeight}\n1\n${label}\n`;
     }
-    dxf += `0\nTEXT\n8\nSURVEY_LABELS\n10\n${parseFloat(p.easting) + 0.8}\n20\n${parseFloat(p.northing) + 0.8}\n30\n${p.elevation || 0.0}\n40\n${options.textHeight || 2.5}\n1\n${label}\n`;
   });
 
-  // Draw Closed Boundary Polygon if 3 or more points
-  if (points.length >= 3 && options.closeLoop) {
-    dxf += `0\nLWPOLYLINE\n8\nSURVEY_BOUNDARY\n90\n${points.length}\n70\n1\n`; // 70=1 is closed
-    points.forEach((p) => {
-      dxf += `10\n${p.easting}\n20\n${p.northing}\n`;
+  // Draw Closed Boundary Polygon using standard R12 POLYLINE + VERTEX + SEQEND
+  if (validPoints.length >= 3 && closeLoop) {
+    dxf += `0\nPOLYLINE\n8\nSURVEY_BOUNDARY\n66\n1\n70\n1\n`;
+    validPoints.forEach((p) => {
+      const elevNum = Number(p.elevation);
+      const elev = Number.isFinite(elevNum) ? elevNum : 0.0;
+      dxf += `0\nVERTEX\n8\nSURVEY_BOUNDARY\n10\n${p.easting}\n20\n${p.northing}\n30\n${elev}\n`;
     });
+    dxf += `0\nSEQEND\n`;
   }
 
   dxf += `0\nENDSEC\n0\nEOF\n`;

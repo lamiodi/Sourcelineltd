@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
+import QRCode from 'qrcode';
 import {
   Download,
   Copy,
@@ -11,46 +12,86 @@ import {
   Sparkle,
   Info,
   Eye,
-  Camera,
   Globe,
   Plus,
-  Minus,
   ArrowsClockwise,
   Warning,
   WarningCircle,
-  ShieldCheck,
   X,
   Broadcast,
   ClockCountdown,
   WifiSlash,
-  QrCode,
-  Radio,
-  CloudArrowDown,
-  CornersOut,
-  CornersIn,
-  Ruler,
-  CaretLeft,
-  CaretRight,
-  Crosshair,
-  ArrowsOut
+  Radio
 } from '@phosphor-icons/react';
 import { API_URL } from '../config';
 import SEO from '../components/SEO';
 import ShapePlotViewer from '../components/ShapePlotViewer';
-import { readXyzColumns } from '../utils/surveyPointColumns';
-
-// ============================================================================
-// GEODETIC DATUM ENGINE & CADASTRAL SURVEY UTILITIES
-// ============================================================================
-// The Minna <-> WGS84 transformation (exact geocentric 3-parameter, EPSG:1358),
-// UTM projection math, duplicate detection, and DXF
-// generation all live in the pure utility module so they are unit-testable.
 import {
   detectDuplicateCoordinates,
-  generateDxfFile,
-  minnaUtmToWgs84,
-  wgs84ToMinnaUtm
+  generateDxfFile
 } from '../utils/cadastralSurveyUtils';
+import {
+  MAX_UPLOAD_BYTES,
+  buildAutoCadScript,
+  buildCsvString,
+  deduplicateSurveyPoints,
+  detectHeaderLayout,
+  parseAndTransformDatum,
+  parseAutoCadOrCsv,
+  parseCsvForScript,
+  splitSurveyLine,
+  stripBom
+} from '../utils/pointConverterUtils';
+
+const triggerFileDownload = (content, filename, mimeType = 'text/plain;charset=utf-8;') => {
+  const blob = new Blob([content], { type: mimeType });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};
+
+const isGeographicCsvContent = (rawText) => {
+  const cleaned = stripBom(rawText || '').trim();
+  if (!cleaned) return false;
+  const firstLine = cleaned.split(/\r\n|\r|\n/)[0] || '';
+  return detectHeaderLayout(splitSurveyLine(firstLine)).isGeographic;
+};
+
+const LocalQrCode = ({ value }) => {
+  const [qrState, setQrState] = useState({ value: '', dataUrl: '' });
+
+  useEffect(() => {
+    let active = true;
+    if (!value) {
+      return () => { active = false; };
+    }
+    QRCode.toDataURL(value, { width: 140, margin: 1 })
+      .then((url) => {
+        if (active) setQrState({ value, dataUrl: url });
+      })
+      .catch(() => {
+        if (active) setQrState({ value, dataUrl: '' });
+      });
+    return () => { active = false; };
+  }, [value]);
+
+  const dataUrl = value && qrState.value === value ? qrState.dataUrl : '';
+  if (!dataUrl) return null;
+  return (
+    <div className="p-2.5 bg-white rounded-xl border border-slate-200 shadow-xs mb-2">
+      <img
+        src={dataUrl}
+        alt="Data Collector QR Code"
+        className="w-32 h-32 object-contain"
+      />
+    </div>
+  );
+};
 
 // ============================================================================
 // SAMPLE DATA
@@ -193,7 +234,6 @@ const PointConverter = () => {
   const [transferInput, setTransferInput] = useState('');
   const [transferFileName, setTransferFileName] = useState('');
   const [transferJobName, setTransferJobName] = useState('');
-  const [transferPoints, setTransferPoints] = useState([]);
   const [activeTransfer, setActiveTransfer] = useState(() => {
     try {
       const saved = localStorage.getItem('sourceline_field_transfer_v1');
@@ -210,6 +250,20 @@ const PointConverter = () => {
     }
     return null;
   });
+  const [transferPoints, setTransferPoints] = useState(() => {
+    try {
+      const saved = localStorage.getItem('sourceline_field_transfer_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.expiresAt && Date.now() < parsed.expiresAt && parsed.content && !parsed.isGeographic && !isGeographicCsvContent(parsed.content)) {
+          return parseAutoCadOrCsv(parsed.content);
+        }
+      }
+    } catch {
+      // Ignore parse errors
+    }
+    return [];
+  });
   const [transferCountdown, setTransferCountdown] = useState(0);
   const [lookupPin, setLookupPin] = useState('');
   const [isStagingLoading, setIsStagingLoading] = useState(false);
@@ -221,6 +275,8 @@ const PointConverter = () => {
   // --- Feedback & Error States ---
   const [copiedCsv, setCopiedCsv] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [copiedDatum, setCopiedDatum] = useState(false);
+  const [copiedTransfer, setCopiedTransfer] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState('');
   const [uploadedFileNameScript, setUploadedFileNameScript] = useState('');
   const [uploadedFileNameDatum, setUploadedFileNameDatum] = useState('');
@@ -280,7 +336,7 @@ const PointConverter = () => {
     return `${mins}m ${secs < 10 ? '0' : ''}${secs}s`;
   };
 
-  const handleCreateFieldTransfer = async (overrideContent, overridePoints, overrideName) => {
+  const handleCreateFieldTransfer = async (overrideContent, overridePoints, overrideName, isGeographicOverride) => {
     setErrorMsg('');
     const raw = typeof overrideContent === 'string' ? overrideContent : transferInput;
     if (!raw || !raw.trim()) {
@@ -288,14 +344,25 @@ const PointConverter = () => {
       return;
     }
 
-    const pts = overridePoints && overridePoints.length > 0 ? overridePoints : parseAutoCadOrCsv(raw);
-    const count = pts.length;
+    const isGeographic = Boolean(isGeographicOverride) || isGeographicCsvContent(raw);
+    const pts =
+      overridePoints && overridePoints.length > 0
+        ? overridePoints
+        : isGeographic
+        ? []
+        : parseAutoCadOrCsv(raw, { prefix, startNum, code, defaultElev });
+
+    if (pts.length === 0 && !isGeographic) {
+      setErrorMsg('No valid survey coordinates were found in the staged content. Check your CSV format before staging.');
+      return;
+    }
+
+    const count = overridePoints && overridePoints.length > 0 ? overridePoints.length : pts.length;
     const finalFilename = overrideName || transferFileName || 'Survey_Field_Points.csv';
     const cleanFilename = finalFilename.toLowerCase().endsWith('.csv') ? finalFilename : `${finalFilename}.csv`;
 
     setIsStagingLoading(true);
 
-    let serverJob = null;
     try {
       const res = await fetch(`${API_URL}/field-transfer/upload`, {
         method: 'POST',
@@ -308,42 +375,45 @@ const PointConverter = () => {
           ttlMinutes: 60
         })
       });
-      if (res.ok) {
-        serverJob = await res.json();
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setErrorMsg(errData.error || `Failed to stage file on field transfer hub (HTTP ${res.status}).`);
+        return;
       }
-    } catch (err) {
-      console.warn('Backend field-transfer API unreachable, staging locally with 1-hr timer:', err);
-    }
 
-    const now = Date.now();
-    const expiresAt = serverJob?.expiresAt || (now + 60 * 60 * 1000);
-    const pin = serverJob?.code || Math.floor(100000 + Math.random() * 900000).toString();
-    const displayCode = serverJob?.displayCode || `${pin.slice(0, 3)}-${pin.slice(3)}`;
+      const serverJob = await res.json();
+      const now = Date.now();
+      const stagedPackage = {
+        id: serverJob.id,
+        code: serverJob.code,
+        displayCode: serverJob.displayCode || `${serverJob.code.slice(0, 3)}-${serverJob.code.slice(3)}`,
+        deleteToken: serverJob.deleteToken || null,
+        isGeographic,
+        filename: serverJob.filename || cleanFilename,
+        content: raw.trim(),
+        pointCount: serverJob.pointCount ?? count,
+        fileSize: serverJob.fileSize ?? new Blob([raw.trim()]).size,
+        jobName: transferJobName || 'Survey Field Job',
+        createdAt: serverJob.createdAt || now,
+        expiresAt: serverJob.expiresAt || (now + 60 * 60 * 1000)
+      };
 
-    const stagedPackage = {
-      id: serverJob?.id || `local-${Date.now()}`,
-      code: pin,
-      displayCode,
-      filename: cleanFilename,
-      content: raw.trim(),
-      pointCount: count,
-      fileSize: new Blob([raw.trim()]).size,
-      jobName: transferJobName || 'Survey Field Job',
-      createdAt: now,
-      expiresAt
-    };
+      setActiveTransfer(stagedPackage);
+      setTransferPoints(isGeographic ? [] : pts);
+      try {
+        localStorage.setItem('sourceline_field_transfer_v1', JSON.stringify(stagedPackage));
+      } catch {
+        // Ignore local storage error
+      }
 
-    setActiveTransfer(stagedPackage);
-    setTransferPoints(pts);
-    try {
-      localStorage.setItem('sourceline_field_transfer_v1', JSON.stringify(stagedPackage));
+      setWifiOffAcknowledged(false);
+      setSuccessMsg(`Survey points staged! Transfer PIN: ${stagedPackage.displayCode}. Auto-deletes in 60 minutes.`);
     } catch {
-      // Ignore local storage error
+      setErrorMsg('Cannot reach the Field Transfer Hub server. Check your internet/hotspot connection and try again.');
+    } finally {
+      setIsStagingLoading(false);
     }
-
-    setIsStagingLoading(false);
-    setWifiOffAcknowledged(false);
-    setSuccessMsg(`Survey points staged! Transfer PIN: ${displayCode}. Auto-deletes in 60 minutes.`);
   };
 
   const handleLookupTransferByPin = async (pinOverride) => {
@@ -357,14 +427,15 @@ const PointConverter = () => {
     setIsFetchingPin(true);
     setErrorMsg('');
 
-    // Check local storage first
+    // Check local storage first (same-device quick retrieve)
     try {
       const saved = localStorage.getItem('sourceline_field_transfer_v1');
       if (saved) {
         const localObj = JSON.parse(saved);
         if (localObj.code === cleanPin && localObj.expiresAt > Date.now()) {
-          setActiveTransfer(localObj);
-          setTransferPoints(parseAutoCadOrCsv(localObj.content));
+          const isGeo = Boolean(localObj.isGeographic) || isGeographicCsvContent(localObj.content);
+          setActiveTransfer({ ...localObj, isGeographic: isGeo });
+          setTransferPoints(isGeo ? [] : parseAutoCadOrCsv(localObj.content, { prefix, startNum, code, defaultElev }));
           setIsFetchingPin(false);
           setSuccessMsg(`Retrieved file "${localObj.filename}" with ${localObj.pointCount} points!`);
           return;
@@ -378,8 +449,9 @@ const PointConverter = () => {
       const res = await fetch(`${API_URL}/field-transfer/${cleanPin}`);
       if (res.ok) {
         const data = await res.json();
-        setActiveTransfer(data);
-        setTransferPoints(parseAutoCadOrCsv(data.content));
+        const isGeo = isGeographicCsvContent(data.content);
+        setActiveTransfer({ ...data, isGeographic: isGeo });
+        setTransferPoints(isGeo ? [] : parseAutoCadOrCsv(data.content, { prefix, startNum, code, defaultElev }));
         setSuccessMsg(`Retrieved file "${data.filename}" with ${data.pointCount} points!`);
       } else {
         const errData = await res.json().catch(() => ({}));
@@ -395,10 +467,16 @@ const PointConverter = () => {
   const handlePurgeTransfer = async () => {
     if (!activeTransfer) return;
     const codeToDel = activeTransfer.code;
-    try {
-      await fetch(`${API_URL}/field-transfer/${codeToDel}`, { method: 'DELETE' });
-    } catch {
-      // Ignore delete fetch error
+    const token = activeTransfer.deleteToken;
+    if (token) {
+      try {
+        await fetch(`${API_URL}/field-transfer/${codeToDel}`, {
+          method: 'DELETE',
+          headers: { 'x-delete-token': token }
+        });
+      } catch {
+        // Ignore delete fetch error
+      }
     }
     setActiveTransfer(null);
     setTransferPoints([]);
@@ -409,29 +487,27 @@ const PointConverter = () => {
     } catch {
       // Ignore local storage error
     }
-    setSuccessMsg('Transfer package permanently deleted from field hub.');
+    setSuccessMsg(
+      token
+        ? 'Transfer package permanently deleted from field hub.'
+        : 'Cleared received transfer view on this device.'
+    );
   };
 
   const handleDownloadTransferredCsv = () => {
     if (!activeTransfer || !activeTransfer.content) return;
-    const blob = new Blob([activeTransfer.content], { type: 'text/csv;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = activeTransfer.filename;
-    a.click();
-    window.URL.revokeObjectURL(url);
+    triggerFileDownload(activeTransfer.content, activeTransfer.filename, 'text/csv;charset=utf-8;');
     setSuccessMsg(`Downloaded "${activeTransfer.filename}" to Data Collector! Remember to TURN OFF PDA Wi-Fi now.`);
   };
 
-  const handleStageFromOtherTab = (content, points, defaultName) => {
+  const handleStageFromOtherTab = (content, points, defaultName, isGeographic = false) => {
     if (!content) return;
     setTransferInput(content);
     setTransferFileName(defaultName || 'Survey_Field_Points.csv');
-    setTransferPoints(points || []);
+    setTransferPoints(isGeographic ? [] : (points || []));
     setActiveTab('fieldTransfer');
     setTransferTabSubView('upload');
-    handleCreateFieldTransfer(content, points, defaultName);
+    handleCreateFieldTransfer(content, points, defaultName, isGeographic);
   };
 
   // Auto-dismiss temporary feedback messages after 6 seconds
@@ -455,10 +531,16 @@ const PointConverter = () => {
   const csvDuplicates = useMemo(() => detectDuplicateCoordinates(parsedCsvPoints), [parsedCsvPoints]);
   const scriptDuplicates = useMemo(() => detectDuplicateCoordinates(parsedScriptPoints), [parsedScriptPoints]);
 
-  // Helper: File Upload Handler for Mobile & Desktop
+  // Helper: File Upload Handler for Mobile & Desktop (with 5 MB client-side guard)
   const handleFileUpload = (file, targetSetter, fileNameSetter, autoProcessCallback) => {
     if (!file) return;
     setErrorMsg('');
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setErrorMsg(
+        `File "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds the 5 MB survey text limit.`
+      );
+      return;
+    }
     if (fileNameSetter) {
       fileNameSetter(file.name);
     } else {
@@ -479,176 +561,6 @@ const PointConverter = () => {
     reader.readAsText(file);
   };
 
-  // Helper: Split line by commas, tabs, semicolons, or whitespace with quote stripping
-  const splitLine = (line) => {
-    let parts = [];
-    if (line.includes(',')) parts = line.split(',');
-    else if (line.includes('\t')) parts = line.split('\t');
-    else if (line.includes(';')) parts = line.split(';');
-    else parts = line.trim().split(/\s+/);
-
-    return parts.map((p) => p.trim().replace(/^["']|["']$/g, ''));
-  };
-
-  // Helper: Check if line is a typical survey header row
-  const isHeaderRow = (parts) => {
-    const headerKeywords = ['point', 'pt', 'id', 'east', 'northing', 'north', 'easting', 'elev', 'elevation', 'code', 'desc', 'description', 'x', 'y', 'z', 'lat', 'lon', 'latitude', 'longitude'];
-    const lowerParts = parts.map((p) => p.toLowerCase());
-    return lowerParts.some((p) => headerKeywords.includes(p));
-  };
-
-  // --- Multi-Strategy Parser for AutoCAD text AND CSV/Tabular Coordinates ---
-  const parseAutoCadOrCsv = (rawText) => {
-    if (!rawText || !rawText.trim()) return [];
-
-    const extracted = [];
-    const fallbackZ = defaultElev || '0.000';
-    let currentIndex = parseInt(startNum, 10) || 1;
-
-    // Strategy 1: Multi-line Global Regex for explicit X= ... Y= ... (Z= ...) or Easting= ... Northing= ...
-    const explicitPattern = /(?:X|EASTING|EAST|E)\s*=\s*(-?\d+(?:\.\d+)?)[,\s\t\r\n]+(?:Y|NORTHING|NORTH|N)\s*=\s*(-?\d+(?:\.\d+)?)(?:[,\s\t\r\n]+(?:Z|ELEV|ELEVATION)\s*=\s*(-?\d+(?:\.\d+)?))?/gi;
-    let match;
-    while ((match = explicitPattern.exec(rawText)) !== null) {
-      extracted.push({
-        id: `${prefix || 'TOSET'}${currentIndex++}`,
-        code: code || 'COL',
-        easting: parseFloat(match[1]).toFixed(3),
-        northing: parseFloat(match[2]).toFixed(3),
-        elevation: match[3] !== undefined ? parseFloat(match[3]).toFixed(3) : parseFloat(fallbackZ).toFixed(3)
-      });
-    }
-
-    if (extracted.length > 0) {
-      return extracted;
-    }
-
-    // Strategy 2: Line-by-line fallback supporting CSV, TSV, space-delimited, and AutoCAD listing
-    const lines = rawText.split(/\r\n|\r|\n/);
-    lines.forEach((line, lineIdx) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-
-      if (/^(?:handle|layer|space|model|constant\s+width|area|perimeter|closed|open|select\s+object|command:|lwpolyline|polyline|line|point\s+layer)/i.test(trimmed)) {
-        return;
-      }
-
-      const parts = splitLine(trimmed);
-      if (parts.length < 2) return;
-
-      // Skip header row
-      if (lineIdx === 0 && isHeaderRow(parts)) return;
-
-      // Check if line contains inline X= ... Y= ...
-      if (/X\s*=/i.test(trimmed) && /Y\s*=/i.test(trimmed)) {
-        const xMatch = trimmed.match(/X\s*=\s*(-?\d+(?:\.\d+)?)/i);
-        const yMatch = trimmed.match(/Y\s*=\s*(-?\d+(?:\.\d+)?)/i);
-        const zMatch = trimmed.match(/Z\s*=\s*(-?\d+(?:\.\d+)?)/i);
-        if (xMatch && yMatch) {
-          extracted.push({
-            id: `${prefix || 'TOSET'}${currentIndex++}`,
-            code: code || 'COL',
-            easting: parseFloat(xMatch[1]).toFixed(3),
-            northing: parseFloat(yMatch[1]).toFixed(3),
-            elevation: zMatch ? parseFloat(zMatch[1]).toFixed(3) : parseFloat(fallbackZ).toFixed(3)
-          });
-          return;
-        }
-      }
-
-      let ptId = null;
-      let easting = null;
-      let northing = null;
-      let elev = fallbackZ;
-      let ptCode = code || 'COL';
-
-      // Check standard survey CSV columns
-      if (parts.length >= 5) {
-        // e.g. [PointID, Easting, Northing, Elevation, Code] OR [PointID, Code, Easting, Northing, Elevation]
-        const p1IsNum = !isNaN(parseFloat(parts[1]));
-        const p2IsNum = !isNaN(parseFloat(parts[2]));
-
-        if (!p1IsNum && p2IsNum) {
-          ptId = parts[0];
-          ptCode = parts[1] || ptCode;
-          easting = parts[2];
-          northing = parts[3];
-          elev = parts[4] || elev;
-        } else {
-          ptId = parts[0];
-          easting = parts[1];
-          northing = parts[2];
-          elev = parts[3] || elev;
-          ptCode = parts[4] || ptCode;
-        }
-      } else if (parts.length === 3 || parts.length === 4) {
-        const columns = readXyzColumns(parts);
-        if (!columns) return;
-        ptId = columns.id || null;
-        easting = columns.easting;
-        northing = columns.northing;
-        elev = columns.elevation ?? fallbackZ;
-        ptCode = columns.code || ptCode;
-      } else if (parts.length === 2) {
-        if (!isNaN(parseFloat(parts[0])) && !isNaN(parseFloat(parts[1]))) {
-          easting = parts[0];
-          northing = parts[1];
-        }
-      }
-
-      // Fallback: numeric regex if delimiters were irregular
-      if (easting === null || northing === null || isNaN(parseFloat(easting)) || isNaN(parseFloat(northing))) {
-        const cleanLine = trimmed
-          .replace(/^(?:point|pt|id|pk)\s*\d+[:\s-]*/i, '')
-          .replace(/^(?:at|from|to)\s+point\s*/i, '');
-        const numbers = cleanLine.match(/-?\d+\.\d+|-?\d+/g);
-        if (numbers && numbers.length >= 2) {
-          easting = numbers[0];
-          northing = numbers[1];
-          if (numbers[2] !== undefined) elev = numbers[2];
-        }
-      }
-
-      if (easting !== null && northing !== null && !isNaN(parseFloat(easting)) && !isNaN(parseFloat(northing))) {
-        extracted.push({
-          id: ptId || `${prefix || 'TOSET'}${currentIndex++}`,
-          code: ptCode,
-          easting: parseFloat(easting).toFixed(3),
-          northing: parseFloat(northing).toFixed(3),
-          elevation: !isNaN(parseFloat(elev)) ? parseFloat(elev).toFixed(3) : parseFloat(fallbackZ).toFixed(3)
-        });
-      }
-    });
-
-    return extracted;
-  };
-
-  // Helper to build CSV string from points array
-  const buildCsvString = (pointsList) => {
-    let result = '';
-    if (includeHeader) {
-      if (csvFormat === 'P,E,N,Z,D') result += 'PointID,Easting,Northing,Elevation,Code\n';
-      else if (csvFormat === 'P,N,E,Z,D') result += 'PointID,Northing,Easting,Elevation,Code\n';
-      else if (csvFormat === 'P,D,E,N,Z') result += 'PointID,Code,Easting,Northing,Elevation\n';
-      else if (csvFormat === 'P,E,N,Z') result += 'PointID,Easting,Northing,Elevation\n';
-      else if (csvFormat === 'E,N,Z') result += 'X,Y,Z\n';
-    }
-
-    pointsList.forEach((pt) => {
-      if (csvFormat === 'P,E,N,Z,D') {
-        result += `${pt.id},${pt.easting},${pt.northing},${pt.elevation},${pt.code}\n`;
-      } else if (csvFormat === 'P,N,E,Z,D') {
-        result += `${pt.id},${pt.northing},${pt.easting},${pt.elevation},${pt.code}\n`;
-      } else if (csvFormat === 'P,D,E,N,Z') {
-        result += `${pt.id},${pt.code},${pt.easting},${pt.northing},${pt.elevation}\n`;
-      } else if (csvFormat === 'P,E,N,Z') {
-        result += `${pt.id},${pt.easting},${pt.northing},${pt.elevation}\n`;
-      } else if (csvFormat === 'E,N,Z') {
-        result += `${pt.easting},${pt.northing},${pt.elevation}\n`;
-      }
-    });
-    return result;
-  };
-
   // --- Parser logic for AutoCAD or CSV to DGPS CSV ---
   const handleGenerateCsv = (inputOverride) => {
     setErrorMsg('');
@@ -660,40 +572,30 @@ const PointConverter = () => {
       return;
     }
 
-    const points = parseAutoCadOrCsv(raw);
+    const points = parseAutoCadOrCsv(raw, { prefix, startNum, code, defaultElev });
     if (points.length === 0) {
       setErrorMsg('No valid coordinates found in input. Ensure coordinates contain "X=... Y=..." or numbers formatted as Easting and Northing.');
       return;
     }
 
     setParsedCsvPoints(points);
-    setCsvOutput(buildCsvString(points));
+    setCsvOutput(buildCsvString(points, csvFormat, includeHeader));
     setSuccessMsg(`Successfully converted ${points.length} point${points.length > 1 ? 's' : ''} and plotted 2D geometry!`);
   };
 
-  // Remove duplicate coordinates from AutoCAD-converted points
+  // Rebuild Tab 1 CSV output live when format or header toggle changes
+  useEffect(() => {
+    if (parsedCsvPoints.length > 0) {
+      setCsvOutput(buildCsvString(parsedCsvPoints, csvFormat, includeHeader));
+    }
+  }, [parsedCsvPoints, csvFormat, includeHeader]);
+
+  // Remove duplicate coordinates from AutoCAD-converted points (5 mm survey tolerance)
   const handleRemoveCsvDuplicates = (keepLoopClosure = false) => {
     if (parsedCsvPoints.length === 0) return;
-    const seen = new Set();
-    const cleaned = [];
-    const lastIdx = parsedCsvPoints.length - 1;
-    const firstKey = `${parseFloat(parsedCsvPoints[0].easting).toFixed(3)},${parseFloat(parsedCsvPoints[0].northing).toFixed(3)}`;
-
-    parsedCsvPoints.forEach((pt, idx) => {
-      const key = `${parseFloat(pt.easting).toFixed(3)},${parseFloat(pt.northing).toFixed(3)}`;
-      if (keepLoopClosure && idx === lastIdx && idx > 0 && key === firstKey) {
-        cleaned.push(pt);
-        return;
-      }
-      if (!seen.has(key)) {
-        seen.add(key);
-        cleaned.push(pt);
-      }
-    });
-
-    const removed = parsedCsvPoints.length - cleaned.length;
+    const { cleaned, removed } = deduplicateSurveyPoints(parsedCsvPoints, { keepLoopClosure });
     setParsedCsvPoints(cleaned);
-    setCsvOutput(buildCsvString(cleaned));
+    setCsvOutput(buildCsvString(cleaned, csvFormat, includeHeader));
     if (removed > 0) {
       setSuccessMsg(`Removed ${removed} duplicate coordinate point${removed > 1 ? 's' : ''}${keepLoopClosure ? ' (preserved boundary closure point)' : ''}.`);
     } else {
@@ -701,28 +603,23 @@ const PointConverter = () => {
     }
   };
 
-
   const downloadCsv = () => {
     if (!csvOutput) return;
-    const blob = new Blob([csvOutput], { type: 'text/csv;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Converted_Points_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
+    triggerFileDownload(
+      csvOutput,
+      `Converted_Points_${new Date().toISOString().split('T')[0]}.csv`,
+      'text/csv;charset=utf-8;'
+    );
   };
 
   const downloadDxfAutoCad = () => {
     if (parsedCsvPoints.length === 0) return;
     const dxfContent = generateDxfFile(parsedCsvPoints, { closeLoop: true });
-    const blob = new Blob([dxfContent], { type: 'application/dxf;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Survey_Drawing_${new Date().toISOString().split('T')[0]}.dxf`;
-    a.click();
-    window.URL.revokeObjectURL(url);
+    triggerFileDownload(
+      dxfContent,
+      `Survey_Drawing_${new Date().toISOString().split('T')[0]}.dxf`,
+      'application/dxf;charset=utf-8;'
+    );
   };
 
   // --- Parser logic for CSV to AutoCAD Script ---
@@ -736,195 +633,77 @@ const PointConverter = () => {
       return;
     }
 
-    const lines = raw.trim().split(/\r\n|\r|\n/);
-    const points = [];
-
-    lines.forEach((line, index) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-
-      const parts = splitLine(trimmed);
-      if (parts.length < 2) return;
-
-      // Skip header row
-      if (index === 0 && isHeaderRow(parts)) return;
-
-      let name = `P${index + 1}`;
-      let easting = null;
-      let northing = null;
-      let elevation = '0.000';
-      let pointCode = '';
-
-      if (csvFormatMode === 'P,D,E,N,Z') {
-        name = parts[0] || `P${index + 1}`;
-        pointCode = parts[1] || '';
-        easting = parts[2];
-        northing = parts[3];
-        elevation = parts[4] || '0.000';
-      } else if (csvFormatMode === 'P,N,E,Z,D') {
-        name = parts[0] || `P${index + 1}`;
-        northing = parts[1];
-        easting = parts[2];
-        elevation = parts[3] || '0.000';
-        pointCode = parts[4] || '';
-      } else if (csvFormatMode === 'P,E,N,Z,D') {
-        name = parts[0] || `P${index + 1}`;
-        easting = parts[1];
-        northing = parts[2];
-        elevation = parts[3] || '0.000';
-        pointCode = parts[4] || '';
-      } else if (csvFormatMode === 'P,E,N,Z') {
-        name = parts[0] || `P${index + 1}`;
-        easting = parts[1];
-        northing = parts[2];
-        elevation = parts[3] || '0.000';
-      } else if (csvFormatMode === 'E,N,Z') {
-        easting = parts[0];
-        northing = parts[1];
-        elevation = parts[2] || '0.000';
-      } else {
-        // Auto-detect mode
-        if (parts.length >= 5) {
-          const part1IsNum = !isNaN(parseFloat(parts[1]));
-          const part2IsNum = !isNaN(parseFloat(parts[2]));
-
-          if (!part1IsNum && part2IsNum) {
-            name = parts[0];
-            pointCode = parts[1];
-            easting = parts[2];
-            northing = parts[3];
-            elevation = parts[4] || '0.000';
-          } else {
-            name = parts[0];
-            easting = parts[1];
-            northing = parts[2];
-            elevation = parts[3] || '0.000';
-            pointCode = parts[4] || '';
-          }
-        } else if (parts.length === 3 || parts.length === 4) {
-          const columns = readXyzColumns(parts);
-          if (!columns) return;
-          name = columns.id || name;
-          easting = columns.easting;
-          northing = columns.northing;
-          elevation = columns.elevation ?? '0.000';
-          pointCode = columns.code || '';
-        } else if (parts.length === 2) {
-          easting = parts[0];
-          northing = parts[1];
-          elevation = '0.000';
-        }
-      }
-
-      const eastNum = parseFloat(easting);
-      const northNum = parseFloat(northing);
-      const elevNum = parseFloat(elevation);
-
-      if (!isNaN(eastNum) && !isNaN(northNum)) {
-        points.push({
-          id: name || `P${index + 1}`,
-          name: name || `P${index + 1}`,
-          code: pointCode,
-          easting: eastNum.toFixed(3),
-          northing: northNum.toFixed(3),
-          elevation: !isNaN(elevNum) ? elevNum.toFixed(3) : '0.000'
-        });
-      }
-    });
-
+    const points = parseCsvForScript(raw, csvFormatMode);
     if (points.length === 0) {
       setErrorMsg('Could not parse any valid coordinate rows from your CSV input. Please check column mapping and verify rows have numeric coordinates.');
       return;
     }
 
     setParsedScriptPoints(points);
-    setScriptOutput(buildScriptString(points));
+    setScriptOutput(
+      buildAutoCadScript(points, {
+        includePdmode,
+        includeTextLabels,
+        scriptLabelStyle,
+        textHeight,
+        includePline,
+        includeZoomExtents
+      })
+    );
     setSuccessMsg(`Successfully generated AutoCAD Script (.scr) with ${points.length} point${points.length > 1 ? 's' : ''}!`);
   };
 
-  // Resolve the text label written next to each point in the CAD script.
-  // 'number' keeps large layouts readable (TOSET231 -> "231"); falls back to
-  // the row number when the point name has no trailing digits.
-  const getScriptLabel = (pt, index) => {
-    const name = pt.name || pt.id || '';
-    if (scriptLabelStyle === 'code') return (pt.code && pt.code.trim()) || name;
-    if (scriptLabelStyle === 'nameCode') return pt.code ? `${name} (${pt.code})` : name;
-    if (scriptLabelStyle === 'number') {
-      const m = String(name).match(/(\d+)$/);
-      return m ? m[1] : String(index + 1);
+  // Re-parse Tab 2 CSV live when column mapping changes after generation
+  useEffect(() => {
+    if (!csvInput.trim() || parsedScriptPoints.length === 0) return;
+    const points = parseCsvForScript(csvInput, csvFormatMode);
+    if (points.length > 0) {
+      setParsedScriptPoints(points);
+      setScriptOutput(
+        buildAutoCadScript(points, {
+          includePdmode,
+          includeTextLabels,
+          scriptLabelStyle,
+          textHeight,
+          includePline,
+          includeZoomExtents
+        })
+      );
     }
-    return name; // 'name'
-  };
-
-  // Helper to build AutoCAD script from points array
-  const buildScriptString = (pointsList) => {
-    let script = '';
-    if (includePdmode) {
-      script += '; --- AutoCAD Point Setup ---\n';
-      script += 'PDMODE 35\n';
-      script += 'PDSIZE 1.0\n';
-    }
-
-    script += '; --- Generated Survey Coordinates ---\n';
-    pointsList.forEach((pt, idx) => {
-      script += `_POINT ${pt.easting},${pt.northing},${pt.elevation}\n`;
-      if (includeTextLabels) {
-        const labelText = getScriptLabel(pt, idx);
-        if (labelText) {
-          script += `_-TEXT ${pt.easting},${pt.northing},${pt.elevation} ${textHeight} 0 ${labelText}\n`;
-        }
-      }
-    });
-
-    // Draw closed polyline connecting all boundary points (all 4 lines for 4 points!)
-    if (includePline && pointsList.length >= 3) {
-      script += '; --- Closed Boundary Polyline ---\n';
-      script += '_PLINE ';
-      pointsList.forEach((pt) => {
-        script += `${pt.easting},${pt.northing} `;
-      });
-      script += '_C\n'; // Close the boundary loop!
-    }
-
-    if (includeZoomExtents) {
-      script += '; --- Zoom Extents ---\n';
-      script += '_ZOOM _E\n';
-    }
-
-    return script;
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [csvFormatMode]);
 
   // Rebuild the script live when label or drawing options change
   useEffect(() => {
     if (parsedScriptPoints.length > 0) {
-      setScriptOutput(buildScriptString(parsedScriptPoints));
+      setScriptOutput(
+        buildAutoCadScript(parsedScriptPoints, {
+          includePdmode,
+          includeTextLabels,
+          scriptLabelStyle,
+          textHeight,
+          includePline,
+          includeZoomExtents
+        })
+      );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [includeTextLabels, scriptLabelStyle, textHeight, includePdmode, includePline, includeZoomExtents]);
+  }, [parsedScriptPoints, includeTextLabels, scriptLabelStyle, textHeight, includePdmode, includePline, includeZoomExtents]);
 
-  // Remove duplicate coordinates from CSV-converted script points
+  // Remove duplicate coordinates from CSV-converted script points (5 mm survey tolerance)
   const handleRemoveScriptDuplicates = (keepLoopClosure = false) => {
     if (parsedScriptPoints.length === 0) return;
-    const seen = new Set();
-    const cleaned = [];
-    const lastIdx = parsedScriptPoints.length - 1;
-    const firstKey = `${parseFloat(parsedScriptPoints[0].easting).toFixed(3)},${parseFloat(parsedScriptPoints[0].northing).toFixed(3)}`;
-
-    parsedScriptPoints.forEach((pt, idx) => {
-      const key = `${parseFloat(pt.easting).toFixed(3)},${parseFloat(pt.northing).toFixed(3)}`;
-      if (keepLoopClosure && idx === lastIdx && idx > 0 && key === firstKey) {
-        cleaned.push(pt);
-        return;
-      }
-      if (!seen.has(key)) {
-        seen.add(key);
-        cleaned.push(pt);
-      }
-    });
-
-    const removed = parsedScriptPoints.length - cleaned.length;
+    const { cleaned, removed } = deduplicateSurveyPoints(parsedScriptPoints, { keepLoopClosure });
     setParsedScriptPoints(cleaned);
-    setScriptOutput(buildScriptString(cleaned));
+    setScriptOutput(
+      buildAutoCadScript(cleaned, {
+        includePdmode,
+        includeTextLabels,
+        scriptLabelStyle,
+        textHeight,
+        includePline,
+        includeZoomExtents
+      })
+    );
     if (removed > 0) {
       setSuccessMsg(`Removed ${removed} duplicate coordinate point${removed > 1 ? 's' : ''}${keepLoopClosure ? ' (preserved boundary closure point)' : ''}.`);
     } else {
@@ -932,100 +711,96 @@ const PointConverter = () => {
     }
   };
 
-
   const downloadScript = () => {
     if (!scriptOutput) return;
-    const blob = new Blob([scriptOutput], { type: 'text/plain;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `AutoCAD_Points_${new Date().toISOString().split('T')[0]}.scr`;
-    a.click();
-    window.URL.revokeObjectURL(url);
+    triggerFileDownload(
+      scriptOutput,
+      `AutoCAD_Points_${new Date().toISOString().split('T')[0]}.scr`,
+      'text/plain;charset=utf-8;'
+    );
   };
 
   // --- Datum Transformation Logic (Minna <-> WGS84) ---
   const handleConvertDatum = (inputOverride) => {
     setErrorMsg('');
     const raw = typeof inputOverride === 'string' ? inputOverride : datumInput;
-    if (!raw || !raw.trim()) {
+    const result = parseAndTransformDatum(raw, datumMode, datumZone);
+    if (result.error) {
       setDatumOutput('');
       setDatumConvertedPoints([]);
-      setErrorMsg('Please enter or upload coordinates to transform.');
+      setErrorMsg(result.error);
       return;
     }
 
-    const lines = raw.trim().split(/\r\n|\r|\n/);
-    const converted = [];
-    let outText = '';
-
-    if (datumMode === 'minnaToWgs') {
-      outText += 'PointID,WGS84_Latitude,WGS84_Longitude,Elevation\n';
-    } else {
-      outText += `PointID,Minna_Easting_Z${datumZone},Minna_Northing_Z${datumZone},Elevation\n`;
-    }
-
-    lines.forEach((line, index) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      const parts = splitLine(trimmed).filter((p) => p !== '');
-      if (parts.length < 2) return;
-      if (index === 0 && isHeaderRow(parts)) return;
-
-      let id = `P${index + 1}`;
-      let col1 = null, col2 = null, elev = '0.000';
-
-      if (parts.length >= 3 && isNaN(parseFloat(parts[0]))) {
-        id = parts[0];
-        col1 = parseFloat(parts[1]);
-        col2 = parseFloat(parts[2]);
-        if (parts[3]) elev = parts[3];
-      } else {
-        col1 = parseFloat(parts[0]);
-        col2 = parseFloat(parts[1]);
-        if (parts[2]) elev = parts[2];
-      }
-
-      if (isNaN(col1) || isNaN(col2)) return;
-
-      if (datumMode === 'minnaToWgs') {
-        // col1 = Easting, col2 = Northing
-        const wgs = minnaUtmToWgs84(col1, col2, parseInt(datumZone, 10));
-        converted.push({
-          id,
-          lat: wgs.lat.toFixed(7),
-          lon: wgs.lon.toFixed(7),
-          elevation: elev
-        });
-        outText += `${id},${wgs.lat.toFixed(7)},${wgs.lon.toFixed(7)},${elev}\n`;
-      } else {
-        // col1 = Latitude, col2 = Longitude
-        const utm = wgs84ToMinnaUtm(col1, col2, parseInt(datumZone, 10));
-        converted.push({
-          id,
-          easting: utm.easting.toFixed(3),
-          northing: utm.northing.toFixed(3),
-          elevation: elev
-        });
-        outText += `${id},${utm.easting.toFixed(3)},${utm.northing.toFixed(3)},${elev}\n`;
-      }
-    });
-
-    if (converted.length === 0) {
-      setErrorMsg('Could not transform any coordinates. Please check your coordinate format (PointID, Easting/Lat, Northing/Lon).');
-      return;
-    }
-
-    setDatumConvertedPoints(converted);
-    setDatumOutput(outText);
-    setSuccessMsg(`Successfully transformed ${converted.length} coordinate point${converted.length > 1 ? 's' : ''}!`);
+    setDatumConvertedPoints(result.points);
+    setDatumOutput(result.outputText);
+    setSuccessMsg(`Successfully transformed ${result.points.length} coordinate point${result.points.length > 1 ? 's' : ''}!`);
   };
 
-  const copyToClipboard = (text, setCopiedState) => {
+  // Re-run datum transformation live when mode or UTM zone changes (if input was already transformed)
+  useEffect(() => {
+    if (!datumInput.trim() || datumConvertedPoints.length === 0) return;
+    const result = parseAndTransformDatum(datumInput, datumMode, datumZone);
+    if (result.error) {
+      setDatumOutput('');
+      setDatumConvertedPoints([]);
+      setErrorMsg(result.error);
+    } else {
+      setErrorMsg('');
+      setDatumConvertedPoints(result.points);
+      setDatumOutput(result.outputText);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datumMode, datumZone]);
+
+  // Debounce Tab 4 textarea preview parsing
+  useEffect(() => {
+    if (activeTab !== 'fieldTransfer' || transferTabSubView !== 'upload') return;
+    const timer = setTimeout(() => {
+      if (!transferInput.trim() || isGeographicCsvContent(transferInput)) {
+        if (!activeTransfer) setTransferPoints([]);
+        return;
+      }
+      setTransferPoints(parseAutoCadOrCsv(transferInput, { prefix, startNum, code, defaultElev }));
+    }, 200);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transferInput, activeTab, transferTabSubView]);
+
+  const copyToClipboard = async (text, setCopiedState) => {
     if (!text) return;
-    navigator.clipboard.writeText(text);
-    setCopiedState(true);
-    setTimeout(() => setCopiedState(false), 2000);
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setCopiedState(true);
+      setTimeout(() => setCopiedState(false), 2000);
+    } else {
+      setErrorMsg('Clipboard access is blocked in this browser. Please select the text and copy manually.');
+    }
   };
 
   return (
@@ -1044,7 +819,7 @@ const PointConverter = () => {
             animate={{ opacity: 1, y: 0 }}
             className="text-3xl md:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight mb-3"
           >
-            Survey Point Converter & Cad Suite
+            Survey Point Converter & CAD Suite
           </motion.h1>
           <motion.p 
             initial={{ opacity: 0, y: 15 }}
@@ -1058,8 +833,15 @@ const PointConverter = () => {
 
         {/* Custom Navigation Tabs */}
         <div className="flex justify-center mb-8 px-2 sm:px-0">
-          <div className="bg-white rounded-2xl p-1.5 shadow-sm border border-slate-200 w-full max-w-4xl grid grid-cols-2 lg:grid-cols-4 gap-1.5">
+          <div
+            role="tablist"
+            aria-label="Point Converter Tools"
+            className="bg-white rounded-2xl p-1.5 shadow-sm border border-slate-200 w-full max-w-4xl grid grid-cols-2 lg:grid-cols-4 gap-1.5"
+          >
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'toCsv'}
               onClick={() => handleTabChange('toCsv')}
               className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer ${
                 activeTab === 'toCsv' 
@@ -1071,6 +853,9 @@ const PointConverter = () => {
               <span>AutoCAD / CSV</span>
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'toScript'}
               onClick={() => handleTabChange('toScript')}
               className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer ${
                 activeTab === 'toScript' 
@@ -1082,6 +867,9 @@ const PointConverter = () => {
               <span>CSV to Script</span>
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'datum'}
               onClick={() => handleTabChange('datum')}
               className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer ${
                 activeTab === 'datum' 
@@ -1093,6 +881,9 @@ const PointConverter = () => {
               <span>Minna ↔ WGS84</span>
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'fieldTransfer'}
               onClick={() => handleTabChange('fieldTransfer')}
               className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer relative ${
                 activeTab === 'fieldTransfer' 
@@ -1110,53 +901,63 @@ const PointConverter = () => {
         </div>
 
         {/* Responsive Feedback Alerts (Error / Success) */}
-        {(errorMsg || successMsg) && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="max-w-4xl mx-auto mb-6 px-2 sm:px-0"
-          >
-            {errorMsg && (
-              <div className="p-3.5 sm:p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs sm:text-sm flex items-start justify-between gap-3 shadow-xs">
-                <div className="flex items-start gap-2.5">
-                  <WarningCircle size={20} weight="fill" className="text-red-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold">Input Error: </span>
-                    <span className="leading-relaxed">{errorMsg}</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setErrorMsg('')}
-                  className="p-1 text-red-500 hover:text-red-700 hover:bg-red-100 rounded transition shrink-0 cursor-pointer"
-                  aria-label="Dismiss error"
+        <AnimatePresence>
+          {(errorMsg || successMsg) && (
+            <motion.div
+              key="feedback-alert"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="max-w-4xl mx-auto mb-6 px-2 sm:px-0 space-y-2"
+            >
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="p-3.5 sm:p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs sm:text-sm flex items-start justify-between gap-3 shadow-xs"
                 >
-                  <X size={16} />
-                </button>
-              </div>
-            )}
-            {successMsg && (
-              <div className="p-3.5 sm:p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm flex items-start justify-between gap-3 shadow-xs">
-                <div className="flex items-start gap-2.5">
-                  <CheckCircle size={20} weight="fill" className="text-emerald-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold">Success: </span>
-                    <span className="leading-relaxed">{successMsg}</span>
+                  <div className="flex items-start gap-2.5">
+                    <WarningCircle size={20} weight="fill" className="text-red-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">Input Error: </span>
+                      <span className="leading-relaxed">{errorMsg}</span>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMsg('')}
+                    className="p-1 text-red-500 hover:text-red-700 hover:bg-red-100 rounded transition shrink-0 cursor-pointer"
+                    aria-label="Dismiss error"
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSuccessMsg('')}
-                  className="p-1 text-emerald-500 hover:text-emerald-700 hover:bg-emerald-100 rounded transition shrink-0 cursor-pointer"
-                  aria-label="Dismiss message"
+              )}
+              {successMsg && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-3.5 sm:p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm flex items-start justify-between gap-3 shadow-xs"
                 >
-                  <X size={16} />
-                </button>
-              </div>
-            )}
-          </motion.div>
-        )}
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle size={20} weight="fill" className="text-emerald-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">Success: </span>
+                      <span className="leading-relaxed">{successMsg}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSuccessMsg('')}
+                    className="p-1 text-emerald-500 hover:text-emerald-700 hover:bg-emerald-100 rounded transition shrink-0 cursor-pointer"
+                    aria-label="Dismiss message"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* ========================================================================= */}
         {/* TAB 1: AutoCAD to DGPS CSV */}
@@ -1224,8 +1025,9 @@ const PointConverter = () => {
                   {/* Settings Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50/80 p-3.5 rounded-xl border border-slate-100">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Prefix</label>
+                      <label htmlFor="csv-prefix" className="block text-xs font-semibold text-slate-600 mb-1">Prefix</label>
                       <input 
+                        id="csv-prefix"
                         type="text" 
                         value={prefix} 
                         onChange={(e) => setPrefix(e.target.value)}
@@ -1234,8 +1036,9 @@ const PointConverter = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Start Num</label>
+                      <label htmlFor="csv-start-num" className="block text-xs font-semibold text-slate-600 mb-1">Start Num</label>
                       <input 
+                        id="csv-start-num"
                         type="number" 
                         value={startNum} 
                         onChange={(e) => setStartNum(e.target.value)}
@@ -1244,8 +1047,9 @@ const PointConverter = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Feature Code</label>
+                      <label htmlFor="csv-feature-code" className="block text-xs font-semibold text-slate-600 mb-1">Feature Code</label>
                       <input 
+                        id="csv-feature-code"
                         type="text" 
                         value={code} 
                         onChange={(e) => setCode(e.target.value)}
@@ -1254,8 +1058,9 @@ const PointConverter = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Default Elev (Z)</label>
+                      <label htmlFor="csv-default-elev" className="block text-xs font-semibold text-slate-600 mb-1">Default Elev (Z)</label>
                       <input 
+                        id="csv-default-elev"
                         type="text" 
                         value={defaultElev} 
                         onChange={(e) => setDefaultElev(e.target.value)}
@@ -1268,8 +1073,9 @@ const PointConverter = () => {
                   {/* Format & Header Settings */}
                   <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 pt-1">
                     <div className="flex items-center gap-2">
-                      <label className="font-semibold text-slate-700">DGPS Format:</label>
+                      <label htmlFor="csv-dgps-format" className="font-semibold text-slate-700">DGPS Format:</label>
                       <select
+                        id="csv-dgps-format"
                         value={csvFormat}
                         onChange={(e) => setCsvFormat(e.target.value)}
                         className="border border-slate-200 rounded-md p-1.5 text-xs bg-white focus:ring-blue-500 focus:border-blue-500 font-medium"
@@ -1318,13 +1124,14 @@ const PointConverter = () => {
                     }}
                     className="relative flex-grow flex flex-col"
                   >
-                    <label className="text-xs font-semibold text-slate-600 mb-1.5">
+                    <label htmlFor="autocad-csv-input" className="text-xs font-semibold text-slate-600 mb-1.5">
                       Or Paste AutoCAD Command Line / CSV Text:
                       <span className="block font-normal text-slate-400 mt-0.5">
                         Import X, Y, Z or PointID, X, Y, Z. X → Easting, Y → Northing, Z → Elevation; column order is preserved.
                       </span>
                     </label>
                     <textarea
+                      id="autocad-csv-input"
                       className="w-full flex-grow min-h-[220px] p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono text-xs leading-relaxed resize-none text-slate-800 placeholder-slate-400 bg-white"
                       placeholder={`Paste coordinates from AutoCAD command line, LIST, or CSV file...\n\nExample 1 (AutoCAD):\n  at point  X= 905.4063  Y=1219.5800  Z=   0.0000\n  at point  X= 855.9905  Y=1282.4933  Z=   0.0000\n\nExample 2 (CSV):\n  Pillar1, 762517.017, 547764.142, 64.460, BM\n  Pillar2, 762636.060, 547651.161, 65.543, PILLAR`}
                       value={autoCadInput}
@@ -1363,12 +1170,16 @@ const PointConverter = () => {
                       )}
                       <div className="inline-flex rounded-md border border-slate-200 p-0.5 bg-white text-xs">
                         <button
+                          type="button"
+                          aria-pressed={viewModeCsv === 'text'}
                           onClick={() => setViewModeCsv('text')}
                           className={`px-2.5 py-1 rounded font-medium ${viewModeCsv === 'text' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                         >
                           Raw CSV
                         </button>
                         <button
+                          type="button"
+                          aria-pressed={viewModeCsv === 'table'}
                           onClick={() => setViewModeCsv('table')}
                           className={`px-2.5 py-1 rounded font-medium ${viewModeCsv === 'table' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                         >
@@ -1636,8 +1447,9 @@ const PointConverter = () => {
                   <div className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-100 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                       <div className="flex items-center gap-2">
-                        <label className="font-semibold text-slate-700">Column Mapping:</label>
+                        <label htmlFor="script-column-mapping" className="font-semibold text-slate-700">Column Mapping:</label>
                         <select
+                          id="script-column-mapping"
                           value={csvFormatMode}
                           onChange={(e) => setCsvFormatMode(e.target.value)}
                           className="border border-slate-200 rounded-md p-1.5 text-xs bg-white focus:ring-blue-500 focus:border-blue-500 font-medium"
@@ -1684,8 +1496,9 @@ const PointConverter = () => {
                           </div>
 
                           <div className="flex items-center gap-2 text-xs">
-                            <span className="text-slate-600 font-medium">Text Height:</span>
+                            <label htmlFor="script-text-height" className="text-slate-600 font-medium">Text Height:</label>
                             <input
+                              id="script-text-height"
                               type="text"
                               value={textHeight}
                               onChange={(e) => setTextHeight(e.target.value)}
@@ -1753,13 +1566,14 @@ const PointConverter = () => {
                     }}
                     className="relative flex-grow flex flex-col"
                   >
-                    <label className="text-xs font-semibold text-slate-600 mb-1.5">
+                    <label htmlFor="script-csv-input" className="text-xs font-semibold text-slate-600 mb-1.5">
                       Or Paste CSV / Tabular Survey Points:
                       <span className="block font-normal text-slate-400 mt-0.5">
                         Import X, Y, Z or PointID, X, Y, Z. X → Easting, Y → Northing, Z → Elevation; column order is preserved.
                       </span>
                     </label>
                     <textarea
+                      id="script-csv-input"
                       className="w-full flex-grow min-h-[220px] p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono text-xs leading-relaxed resize-none text-slate-800 placeholder-slate-400 bg-white"
                       placeholder={`Paste CSV, Excel, or tabular points here...\nExample:\nPl1, 762636.060, 547651.161, 65.543\nPl2, 762486.991, 547443.525, 62.398\nPl3, 762517.073, 547764.076, 63.988\nPl4, 762530.132, 547759.957, 63.867`}
                       value={csvInput}
@@ -1798,12 +1612,16 @@ const PointConverter = () => {
                       )}
                       <div className="inline-flex rounded-md border border-slate-200 p-0.5 bg-white text-xs">
                         <button
+                          type="button"
+                          aria-pressed={viewModeScript === 'text'}
                           onClick={() => setViewModeScript('text')}
                           className={`px-2.5 py-1 rounded font-medium ${viewModeScript === 'text' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                         >
                           Script
                         </button>
                         <button
+                          type="button"
+                          aria-pressed={viewModeScript === 'table'}
                           onClick={() => setViewModeScript('table')}
                           className={`px-2.5 py-1 rounded font-medium ${viewModeScript === 'table' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                         >
@@ -1882,7 +1700,7 @@ const PointConverter = () => {
                   <div className="bg-blue-50/70 border border-blue-200/60 p-3 rounded-xl mb-4 text-xs text-blue-900 flex items-start gap-2">
                     <Info size={18} className="text-blue-600 shrink-0 mt-0.5" />
                     <div>
-                      <strong>AutoCAD execution:</strong> Drag & drop the downloaded <code>.scr</code> file directly into AutoCAD, or open the <code>.dxf</code> drawing directly.
+                      <strong>AutoCAD execution:</strong> Drag & drop the downloaded <code>.scr</code> file directly into AutoCAD, or open the <code>.dxf</code> drawing directly. For <code>_-TEXT</code> height prompts, ensure your active AutoCAD text style height is set to <code>0</code>.
                     </div>
                   </div>
 
@@ -1979,14 +1797,17 @@ const PointConverter = () => {
                       type="button"
                       onClick={() => {
                         if (parsedScriptPoints.length === 0) return;
-                        const dxfContent = generateDxfFile(parsedScriptPoints, { closeLoop: true, labelMode: scriptLabelStyle });
-                        const blob = new Blob([dxfContent], { type: 'application/dxf;charset=utf-8;' });
-                        const url = window.URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `Survey_Drawing_${new Date().toISOString().split('T')[0]}.dxf`;
-                        a.click();
-                        window.URL.revokeObjectURL(url);
+                        const dxfContent = generateDxfFile(parsedScriptPoints, {
+                          closeLoop: includePline,
+                          includeLabels: includeTextLabels,
+                          labelMode: scriptLabelStyle,
+                          textHeight
+                        });
+                        triggerFileDownload(
+                          dxfContent,
+                          `Survey_Drawing_${new Date().toISOString().split('T')[0]}.dxf`,
+                          'application/dxf;charset=utf-8;'
+                        );
                       }}
                       disabled={parsedScriptPoints.length === 0}
                       className={`w-full sm:flex-1 min-h-[44px] font-bold py-2.5 px-3 rounded-xl transition duration-150 flex items-center justify-center gap-2 text-xs sm:text-sm ${
@@ -2047,7 +1868,7 @@ const PointConverter = () => {
                       onClick={() => {
                         let sampleText = '';
                         if (datumMode === 'minnaToWgs') {
-                          sampleText = `Pl1, 762636.060, 547651.161, 65.543\nPl2, 762486.991, 547443.525, 62.398\nPl3, 762517.073, 547764.076, 63.988\nPl4, 762530.132, 547759.957, 63.867`;
+                          sampleText = `Pl1, 547651.161, 762636.060, 65.543\nPl2, 547443.525, 762486.991, 62.398\nPl3, 547764.076, 762517.073, 63.988\nPl4, 547759.957, 762530.132, 63.867`;
                           setUploadedFileNameDatum('Minna_UTM_Sample.csv');
                         } else {
                           sampleText = `Pl1, 6.4524102, 3.3912044, 25.000\nPl2, 6.4518201, 3.3921005, 24.500\nPl3, 6.4531000, 3.3934000, 26.000\nPl4, 6.4539000, 3.3925000, 25.500`;
@@ -2080,8 +1901,9 @@ const PointConverter = () => {
                   {/* Mode & Zone Selection */}
                   <div className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div>
-                      <label className="font-semibold text-slate-700 block mb-1">Conversion Type:</label>
+                      <label htmlFor="datum-mode" className="font-semibold text-slate-700 block mb-1">Conversion Type:</label>
                       <select
+                        id="datum-mode"
                         value={datumMode}
                         onChange={(e) => setDatumMode(e.target.value)}
                         className="w-full border border-slate-200 rounded-md p-1.5 text-xs bg-white focus:ring-blue-500 font-medium"
@@ -2092,14 +1914,16 @@ const PointConverter = () => {
                     </div>
 
                     <div>
-                      <label className="font-semibold text-slate-700 block mb-1">UTM Zone (Nigeria):</label>
+                      <label htmlFor="datum-zone" className="font-semibold text-slate-700 block mb-1">UTM Zone (Nigeria):</label>
                       <select
+                        id="datum-zone"
                         value={datumZone}
                         onChange={(e) => setDatumZone(e.target.value)}
                         className="w-full border border-slate-200 rounded-md p-1.5 text-xs bg-white focus:ring-blue-500 font-medium"
                       >
                         <option value="31">UTM Zone 31N (Lagos, Ogun, Oyo, Osun, Ondo, Ekiti)</option>
                         <option value="32">UTM Zone 32N (Abuja, Edo, Delta, Rivers, Enugu, Kano)</option>
+                        <option value="33">UTM Zone 33N (Borno, Adamawa, Taraba, Yobe)</option>
                       </select>
                     </div>
                   </div>
@@ -2129,12 +1953,13 @@ const PointConverter = () => {
                     }}
                     className="relative flex-grow flex flex-col"
                   >
-                    <label className="text-xs font-semibold text-slate-600 mb-1">
+                    <label htmlFor="datum-coord-input" className="text-xs font-semibold text-slate-600 mb-1">
                       {datumMode === 'minnaToWgs' ? 'Or Paste Minna Easting, Northing Coordinates:' : 'Or Paste WGS84 Latitude, Longitude Coordinates:'}
                     </label>
                     <textarea
+                      id="datum-coord-input"
                       className="w-full flex-grow min-h-[220px] p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono text-xs leading-relaxed resize-none text-slate-800 placeholder-slate-400 bg-white"
-                      placeholder={datumMode === 'minnaToWgs' ? `Format: PointID, Easting, Northing, Elevation\ne.g. Pillar1, 762636.060, 547651.161, 65.543` : `Format: PointID, Latitude, Longitude, Elevation\ne.g. Pillar1, 6.4524102, 3.3912044, 25.000`}
+                      placeholder={datumMode === 'minnaToWgs' ? `Format: PointID, Easting, Northing, Elevation\ne.g. Pillar1, 547651.161, 762636.060, 65.543` : `Format: PointID, Latitude, Longitude, Elevation\ne.g. Pillar1, 6.4524102, 3.3912044, 25.000`}
                       value={datumInput}
                       onChange={(e) => setDatumInput(e.target.value)}
                     />
@@ -2175,7 +2000,7 @@ const PointConverter = () => {
                   <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 mt-4">
                     <button
                       type="button"
-                      onClick={() => copyToClipboard(datumOutput, setCopiedCsv)}
+                      onClick={() => copyToClipboard(datumOutput, setCopiedDatum)}
                       disabled={!datumOutput}
                       className={`w-full sm:flex-1 min-h-[44px] font-semibold py-2.5 px-4 rounded-xl transition duration-150 flex items-center justify-center gap-2 border text-xs sm:text-sm ${
                         !datumOutput
@@ -2183,20 +2008,18 @@ const PointConverter = () => {
                           : 'bg-white border-slate-300 hover:bg-slate-50 active:bg-slate-100 text-slate-700 shadow-sm cursor-pointer'
                       }`}
                     >
-                      {copiedCsv ? <CheckCircle className="text-emerald-600" weight="fill" size={18} /> : <Copy weight="bold" size={18} />}
-                      {copiedCsv ? 'Copied!' : 'Copy Converted'}
+                      {copiedDatum ? <CheckCircle className="text-emerald-600" weight="fill" size={18} /> : <Copy weight="bold" size={18} />}
+                      {copiedDatum ? 'Copied!' : 'Copy Converted'}
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         if (!datumOutput) return;
-                        const blob = new Blob([datumOutput], { type: 'text/csv;charset=utf-8;' });
-                        const url = window.URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `Datum_Transformed_${new Date().toISOString().split('T')[0]}.csv`;
-                        a.click();
-                        window.URL.revokeObjectURL(url);
+                        triggerFileDownload(
+                          datumOutput,
+                          `Datum_Transformed_${new Date().toISOString().split('T')[0]}.csv`,
+                          'text/csv;charset=utf-8;'
+                        );
                       }}
                       disabled={!datumOutput}
                       className={`w-full sm:flex-1 min-h-[44px] font-bold py-2.5 px-4 rounded-xl transition duration-150 flex items-center justify-center gap-2 text-xs sm:text-sm ${
@@ -2211,7 +2034,12 @@ const PointConverter = () => {
                       type="button"
                       onClick={() => {
                         if (!datumOutput) return;
-                        handleStageFromOtherTab(datumOutput, datumConvertedPoints, `Datum_Transformed_Z${datumZone}.csv`);
+                        handleStageFromOtherTab(
+                          datumOutput,
+                          datumConvertedPoints,
+                          `Datum_Transformed_Z${datumZone}.csv`,
+                          datumMode === 'minnaToWgs'
+                        );
                       }}
                       disabled={!datumOutput}
                       className={`w-full sm:flex-1 min-h-[44px] font-bold py-2.5 px-3 rounded-xl transition duration-150 flex items-center justify-center gap-2 text-xs sm:text-sm ${
@@ -2376,21 +2204,10 @@ const PointConverter = () => {
                       {copiedPin ? 'PIN Copied!' : 'Copy 6-Digit PIN'}
                     </button>
 
-                    {/* QR Code for fast PDA Camera scanning */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200 shadow-xs mb-2">
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=4&data=${encodeURIComponent(
-                          window.location.origin + window.location.pathname + '?transfer=' + activeTransfer.code
-                        )}`}
-                        alt="Data Collector QR Code"
-                        className="w-32 h-32 object-contain"
-                        loading="lazy"
-                        onError={(e) => {
-                          // Offline / blocked QR service: hide the broken image frame, PIN still works
-                          e.currentTarget.parentElement.style.display = 'none';
-                        }}
-                      />
-                    </div>
+                    {/* Local offline-ready QR Code for fast PDA Camera scanning */}
+                    <LocalQrCode
+                      value={`${window.location.origin}${window.location.pathname}?transfer=${activeTransfer.code}`}
+                    />
                     <span className="text-[11px] text-slate-500">
                       Scan with PDA Camera or Barcode Reader
                     </span>
@@ -2409,7 +2226,7 @@ const PointConverter = () => {
                       </div>
                       <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                         <span className="text-xs text-slate-500 font-medium">File Size:</span>
-                        <span className="text-xs sm:text-sm font-mono text-slate-600">{(activeTransfer.fileSize / 1024).toFixed(1)} KB</span>
+                        <span className="text-xs sm:text-sm font-mono text-slate-600">{((activeTransfer.fileSize ?? 0) / 1024).toFixed(1)} KB</span>
                       </div>
                       <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                         <span className="text-xs text-slate-500 font-medium">Auto-Delete Timer:</span>
@@ -2431,28 +2248,42 @@ const PointConverter = () => {
                       <div className="flex flex-col sm:flex-row gap-2">
                         <button
                           type="button"
-                          onClick={() => copyToClipboard(activeTransfer.content, setCopiedCsv)}
+                          onClick={() => copyToClipboard(activeTransfer.content, setCopiedTransfer)}
                           className="flex-1 min-h-[42px] bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 border border-slate-300 font-bold py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-2 text-xs sm:text-sm cursor-pointer shadow-2xs"
                         >
-                          {copiedCsv ? <CheckCircle className="text-emerald-600" weight="fill" size={16} /> : <Copy size={16} />}
-                          {copiedCsv ? 'Copied CSV!' : 'Copy Raw CSV Text'}
+                          {copiedTransfer ? <CheckCircle className="text-emerald-600" weight="fill" size={16} /> : <Copy size={16} />}
+                          {copiedTransfer ? 'Copied CSV!' : 'Copy Raw CSV Text'}
                         </button>
                         <button
                           type="button"
                           onClick={handlePurgeTransfer}
                           className="flex-1 min-h-[42px] bg-red-50 hover:bg-red-100 active:bg-red-200 text-red-700 border border-red-200 font-bold py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-2 text-xs sm:text-sm cursor-pointer shadow-2xs"
-                          title="Purge immediately from the hub without waiting for the 1-hour timer"
+                          title={
+                            activeTransfer.deleteToken
+                              ? 'Purge immediately from the hub without waiting for the 1-hour timer'
+                              : 'Clear received transfer view from this device'
+                          }
                         >
-                          <Trash weight="bold" size={16} />
-                          <span>Delete & Clear Hub Now</span>
+                          {activeTransfer.deleteToken ? <Trash weight="bold" size={16} /> : <X weight="bold" size={16} />}
+                          <span>{activeTransfer.deleteToken ? 'Delete & Clear Hub Now' : 'Close Received View'}</span>
                         </button>
                       </div>
                     </div>
                   </div>
                 </div>
 
+                {/* Geographic Coordinates Notice (WGS84 Lat/Lon staged from Datum Tab) */}
+                {activeTransfer.isGeographic && (
+                  <div className="p-4 sm:p-5 border-t border-slate-200 bg-sky-50 text-sky-950 text-xs flex items-start gap-2.5">
+                    <Globe size={18} className="text-sky-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong>WGS84 Geographic Coordinates (Lat/Lon):</strong> This staged file contains decimal degrees rather than projected Easting/Northing meters, so the metric 2D plot preview is hidden. Download or copy the CSV directly to your Data Collector.
+                    </div>
+                  </div>
+                )}
+
                 {/* 2D Cadastral Geometry Preview for Staged Points */}
-                {transferPoints.length > 0 && (
+                {!activeTransfer.isGeographic && transferPoints.length > 0 && (
                   <div className="p-5 sm:p-6 border-t border-slate-200 bg-slate-900/95 text-white">
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-2">
@@ -2496,8 +2327,11 @@ const PointConverter = () => {
                     uploadedFileName={transferFileName}
                     onFileLoaded={(file) => {
                       handleFileUpload(file, setTransferInput, setTransferFileName, (text) => {
-                        const parsed = parseAutoCadOrCsv(text);
-                        setTransferPoints(parsed);
+                        if (isGeographicCsvContent(text)) {
+                          setTransferPoints([]);
+                        } else {
+                          setTransferPoints(parseAutoCadOrCsv(text, { prefix, startNum, code, defaultElev }));
+                        }
                       });
                     }}
                     onClearFile={() => {
@@ -2510,28 +2344,26 @@ const PointConverter = () => {
 
                   {/* Manual Paste Textarea */}
                   <div>
-                    <label className="text-xs font-semibold text-slate-600 mb-1 block">
+                    <label htmlFor="transfer-csv-input" className="text-xs font-semibold text-slate-600 mb-1 block">
                       Or Paste CSV Coordinates Directly:
                     </label>
                     <textarea
+                      id="transfer-csv-input"
                       className="w-full min-h-[160px] p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 font-mono text-xs leading-relaxed resize-none text-slate-800 placeholder-slate-400 bg-white"
                       placeholder={`PointID, Easting, Northing, Elevation, Code\nPillar1, 542100.500, 715400.200, 45.200, BND\nPillar2, 542150.800, 715400.200, 45.300, BND\nPillar3, 542150.800, 715460.500, 45.100, BND\nPillar4, 542100.500, 715460.500, 45.000, BND`}
                       value={transferInput}
-                      onChange={(e) => {
-                        setTransferInput(e.target.value);
-                        const parsed = parseAutoCadOrCsv(e.target.value);
-                        setTransferPoints(parsed);
-                      }}
+                      onChange={(e) => setTransferInput(e.target.value)}
                     />
                   </div>
 
                   {/* Job/Site Name */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs font-semibold text-slate-600 mb-1 block">
+                      <label htmlFor="transfer-job-name" className="text-xs font-semibold text-slate-600 mb-1 block">
                         Job / Site Name (Optional):
                       </label>
                       <input
+                        id="transfer-job-name"
                         type="text"
                         className="w-full p-2.5 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-purple-500"
                         placeholder="e.g. Mowe_Ofada_Boundary"
@@ -2540,10 +2372,11 @@ const PointConverter = () => {
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-semibold text-slate-600 mb-1 block">
+                      <label htmlFor="transfer-retention" className="text-xs font-semibold text-slate-600 mb-1 block">
                         File Retention / Auto-Delete:
                       </label>
                       <input
+                        id="transfer-retention"
                         type="text"
                         readOnly
                         className="w-full p-2.5 border border-slate-200 rounded-xl text-xs bg-slate-100 text-slate-600 font-mono cursor-not-allowed"

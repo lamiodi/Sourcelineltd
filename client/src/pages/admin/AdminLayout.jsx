@@ -3,13 +3,13 @@ import { useNavigate, Outlet, Link, useLocation } from 'react-router-dom';
 import { 
   SquaresFour as LayoutDashboard, 
   Briefcase, 
-  Users, 
   SignOut as LogOut, 
   List as Menu, 
   X, 
   ChatTeardropText,
   Article,
-  EnvelopeSimple
+  EnvelopeSimple,
+  PaperPlaneTilt
 } from '@phosphor-icons/react';
 
 const AdminLayout = () => {
@@ -42,10 +42,10 @@ const AdminLayout = () => {
   const navigation = [
     { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
     { name: 'Inquiries & Leads', href: '/admin/contacts', icon: ChatTeardropText },
+    { name: 'Send Email', href: '/admin/email', icon: PaperPlaneTilt },
     { name: 'Projects', href: '/admin/projects', icon: Briefcase },
     { name: 'Blog Manager', href: '/admin/blog', icon: Article },
     { name: 'Subscribers', href: '/admin/subscribers', icon: EnvelopeSimple },
-    { name: 'Daily Reports', href: '/admin/daily-reports', icon: Users },
   ];
 
   const handleSignOut = () => {

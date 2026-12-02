@@ -106,36 +106,6 @@ const ensureSchema = async () => {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
-
-      CREATE TABLE IF NOT EXISTS daily_reports (
-        id SERIAL PRIMARY KEY,
-        date DATE UNIQUE NOT NULL,
-        is_public_holiday BOOLEAN DEFAULT FALSE,
-        notes TEXT,
-        created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW(),
-        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-      );
-
-      ALTER TABLE daily_reports
-        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
-
-      CREATE TABLE IF NOT EXISTS worker_activities (
-        id SERIAL PRIMARY KEY,
-        daily_report_id INTEGER REFERENCES daily_reports(id) ON DELETE CASCADE,
-        worker_name VARCHAR(255) NOT NULL,
-        activity TEXT NOT NULL,
-        category TEXT DEFAULT 'Office',
-        site_gone_to TEXT,
-        client_name TEXT,
-        created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW(),
-        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-      );
-
-      ALTER TABLE worker_activities
-        ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'Office',
-        ADD COLUMN IF NOT EXISTS site_gone_to TEXT,
-        ADD COLUMN IF NOT EXISTS client_name TEXT,
-        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
     `);
 
     // Ensure default admin account exists

@@ -1,7 +1,6 @@
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Ruler, Briefcase, MapTrifold as Map, FileText, Globe, Stack as Layers, Tree as Trees, ShieldCheck, HardHat, MapPin, ArrowRight, Copy, Check } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { API_URL } from '../config';
 import SEO from '../components/SEO';
 import useScrollReveal from '../hooks/useScrollReveal';
 import { services as servicesData } from '../data';
@@ -62,7 +61,7 @@ const ServiceDetail = () => {
       {/* ─── PAGE HERO ───────────────────────────────────────── */}
       <section className="relative py-20 md:py-28 overflow-hidden bg-secondary">
         <div className="absolute inset-0">
-          <img src={service.image || "/images/dji_fly_20260128_125236_0_1769601156568_photo_low_quality.jpg.jpeg"} alt={`${service.title} — Sourceline Limited`}
+          <img src={service.image || "/images/dji_fly_20260128_125210_0_1769601130705_photo_low_quality.jpg.jpeg"} alt={`${service.title} — Sourceline Limited`}
             className="w-full h-full object-cover opacity-15 animate-ken-burns" />
         </div>
         <div className="absolute inset-0 bg-gradient-to-br from-secondary via-secondary/95 to-secondary-light" />

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Calendar, User, ArrowLeft, ArrowRight, FileText, ShareNetwork as Share2, FacebookLogo as Facebook, TwitterLogo as Twitter, LinkedinLogo as Linkedin, Clock, Tag, Eye } from '@phosphor-icons/react';
+import { Calendar, User, ArrowLeft, ArrowRight, FileText, FacebookLogo as Facebook, TwitterLogo as Twitter, LinkedinLogo as Linkedin, Clock, Tag, Eye, Link as LinkIcon, Check } from '@phosphor-icons/react';
 import ReactMarkdown from 'react-markdown';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -15,11 +15,15 @@ const BlogDetail = () => {
   const { slug } = useParams();
   const staticPost = blogPosts.find(p => p.slug === slug || String(p.id) === slug);
   const [post, setPost] = useState(staticPost);
-  const [relatedPosts] = useState(blogPosts.filter(p => p.id !== staticPost?.id).slice(0, 3));
   const [subEmail, setSubEmail] = useState('');
   const [subStatus, setSubStatus] = useState({ text: '', type: '' });
   const [submitting, setSubmitting] = useState(false);
   const [activeSection, setActiveSection] = useState('');
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const relatedPosts = blogPosts
+    .filter(p => p.slug !== slug && String(p.id) !== String(post?.id))
+    .slice(0, 3);
 
   const heroRef = useRef(null);
   const heroImgRef = useRef(null);
@@ -27,20 +31,35 @@ const BlogDetail = () => {
   const relatedRef = useRef(null);
 
   useEffect(() => {
+    const matchedStatic = blogPosts.find(p => p.slug === slug || String(p.id) === slug);
+    setPost(matchedStatic || null);
+    window.scrollTo(0, 0);
+
+    let mounted = true;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+
     const fetchArticle = async () => {
       try {
-        const res = await fetch(`${API_URL}/blog/${slug}`);
+        const res = await fetch(`${API_URL}/blog/${slug}`, { signal: controller?.signal });
         if (res.ok) {
           const data = await res.json();
-          if (data && data.title) {
+          if (mounted && data && data.title) {
             setPost(data);
           }
         }
       } catch (err) {
         console.warn('[BlogDetail] Using static fallback:', err.message);
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     };
     fetchArticle();
+    return () => {
+      mounted = false;
+      if (timer) clearTimeout(timer);
+      if (controller) controller.abort();
+    };
   }, [slug]);
 
   /* ── GSAP Animations ── */
@@ -204,7 +223,7 @@ const BlogDetail = () => {
   }
 
   return (
-    <main className="overflow-x-hidden w-full max-w-full font-sans">
+    <div className="overflow-x-hidden w-full max-w-full font-sans">
       <SEO {...postMeta(post, `/blog/${post.slug || post.id}`)} />
 
       {/* ═══ CINEMATIC HERO ═══════════════════════════════════════ */}
@@ -349,11 +368,51 @@ const BlogDetail = () => {
                 <div className="detail-share mt-10 pt-8 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-6">
                   <span className="text-gray-300 text-xs font-bold uppercase tracking-[0.2em]">Share this article</span>
                   <div className="flex gap-2.5">
-                    {[Facebook, Twitter, Linkedin].map((Icon, i) => (
-                      <button key={i} className="w-10 h-10 rounded-xl bg-gray-50 hover:bg-primary/10 border border-gray-100 hover:border-primary/20 flex items-center justify-center hover:-translate-y-0.5 transition-all duration-300 group">
-                        <Icon className="h-4 w-4 text-gray-400 group-hover:text-primary transition-colors" />
-                      </button>
-                    ))}
+                    <a
+                      href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(typeof window !== 'undefined' ? window.location.href : '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Share on Facebook"
+                      className="w-10 h-10 rounded-xl bg-gray-50 hover:bg-primary/10 border border-gray-100 hover:border-primary/20 flex items-center justify-center hover:-translate-y-0.5 transition-all duration-300 group"
+                    >
+                      <Facebook className="h-4 w-4 text-gray-400 group-hover:text-primary transition-colors" />
+                    </a>
+                    <a
+                      href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(typeof window !== 'undefined' ? window.location.href : '')}&text=${encodeURIComponent(post.title)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Share on X (Twitter)"
+                      className="w-10 h-10 rounded-xl bg-gray-50 hover:bg-primary/10 border border-gray-100 hover:border-primary/20 flex items-center justify-center hover:-translate-y-0.5 transition-all duration-300 group"
+                    >
+                      <Twitter className="h-4 w-4 text-gray-400 group-hover:text-primary transition-colors" />
+                    </a>
+                    <a
+                      href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(typeof window !== 'undefined' ? window.location.href : '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Share on LinkedIn"
+                      className="w-10 h-10 rounded-xl bg-gray-50 hover:bg-primary/10 border border-gray-100 hover:border-primary/20 flex items-center justify-center hover:-translate-y-0.5 transition-all duration-300 group"
+                    >
+                      <Linkedin className="h-4 w-4 text-gray-400 group-hover:text-primary transition-colors" />
+                    </a>
+                    <button
+                      type="button"
+                      aria-label="Copy article link"
+                      onClick={() => {
+                        if (typeof window !== 'undefined' && navigator.clipboard) {
+                          navigator.clipboard.writeText(window.location.href);
+                          setLinkCopied(true);
+                          setTimeout(() => setLinkCopied(false), 2000);
+                        }
+                      }}
+                      className="w-10 h-10 rounded-xl bg-gray-50 hover:bg-primary/10 border border-gray-100 hover:border-primary/20 flex items-center justify-center hover:-translate-y-0.5 transition-all duration-300 group"
+                    >
+                      {linkCopied ? (
+                        <Check className="h-4 w-4 text-emerald-500" />
+                      ) : (
+                        <LinkIcon className="h-4 w-4 text-gray-400 group-hover:text-primary transition-colors" />
+                      )}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -469,7 +528,7 @@ const BlogDetail = () => {
           </Link>
         </div>
       </section>
-    </main>
+    </div>
   );
 };
 

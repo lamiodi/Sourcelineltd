@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { API_URL } from '../config';
 import { CheckCircle, ShieldCheck, Ruler, MapTrifold as Map, Medal as Award, Users, TrendUp as TrendingUp, ArrowRight, Clock } from '@phosphor-icons/react';
 import { Link } from 'react-router-dom';
 import SEO from '../components/SEO';
@@ -36,7 +35,7 @@ const About = () => {
         {/* Background image */}
         <div className="absolute inset-0">
           <img
-            src="/images/dji_fly_20260128_125236_0_1769601156568_photo_low_quality.jpg.jpeg"
+            src="/images/dji_fly_20260128_125210_0_1769601130705_photo_low_quality.jpg.jpeg"
             alt="Aerial view of a surveyed development site in Lagos"
             className="w-full h-full object-cover opacity-25 animate-ken-burns"
           />
@@ -174,7 +173,7 @@ const About = () => {
                   </div>
                   <div>
                     <p className="font-bold text-secondary text-sm">SURCON No. {principal.surconNumber}</p>
-                    <p className="text-gray-400 text-xs text-primary font-medium">{principal.displayName}</p>
+                    <p className="text-xs text-primary font-medium">{principal.displayName}</p>
                   </div>
                 </div>
               </div>

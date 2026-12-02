@@ -32,6 +32,28 @@ const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabase
 // Inline data URIs bloat every GET /api/projects response, so limit them.
 const DATA_URI_MAX_BYTES = 2 * 1024 * 1024; // 2MB
 
+// In-memory response cache (60s TTL) to avoid repeated DB round-trips on hot list/detail reads.
+const CACHE_TTL_MS = 60 * 1000;
+const projectsCache = new Map();
+
+function getCached(key) {
+  const entry = projectsCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > CACHE_TTL_MS) {
+    projectsCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCached(key, data) {
+  projectsCache.set(key, { ts: Date.now(), data });
+}
+
+function invalidateProjectsCache() {
+  projectsCache.clear();
+}
+
 const sanitizedFileStem = (originalname) => {
   const ext = path.extname(originalname || '').toLowerCase() || '.jpg';
   const base = path.basename(originalname || 'project', ext).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -96,8 +118,21 @@ async function resolveUploadedImage(file, bodyImage) {
 
 // GET all projects (Public)
 router.get('/', async (req, res) => {
+  const isSummary = req.query.summary === '1' || req.query.summary === 'true';
+  const cacheKey = isSummary ? 'list:summary' : 'list:full';
+
   try {
-    const result = await db.query('SELECT * FROM projects ORDER BY id ASC');
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    const cached = getCached(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const columns = isSummary
+      ? 'id, title, category, location, image, description, created_at'
+      : '*';
+    const result = await db.query(`SELECT ${columns} FROM projects ORDER BY id ASC`);
+    setCached(cacheKey, result.rows);
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -106,13 +141,21 @@ router.get('/', async (req, res) => {
 
 // GET single project (Public)
 router.get('/:id', async (req, res) => {
+  const cacheKey = `detail:${req.params.id}`;
   try {
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    const cached = getCached(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
     const result = await db.query('SELECT * FROM projects WHERE id = $1', [req.params.id]);
     
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'Project not found' });
     }
     
+    setCached(cacheKey, result.rows[0]);
     res.json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -135,6 +178,7 @@ router.post('/', verifyToken, upload.single('imageFile'), async (req, res) => {
       'INSERT INTO projects (title, category, location, image, description, details) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
       [title, category, location, image, description, details || description || '']
     );
+    invalidateProjectsCache();
     res.status(201).json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -173,6 +217,7 @@ router.put('/:id', verifyToken, upload.single('imageFile'), async (req, res) => 
       ]
     );
 
+    invalidateProjectsCache();
     res.json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -183,6 +228,7 @@ router.put('/:id', verifyToken, upload.single('imageFile'), async (req, res) => 
 router.delete('/:id', verifyToken, async (req, res) => {
   try {
     await db.query('DELETE FROM projects WHERE id = $1', [req.params.id]);
+    invalidateProjectsCache();
     res.json({ message: 'Project deleted successfully' });
   } catch (err) {
     res.status(500).json({ message: err.message });

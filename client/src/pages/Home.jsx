@@ -7,8 +7,9 @@ import Faq from '../components/Faq';
 import Process from '../components/process';
 import LogoStream from '../components/LogoStream';
 import useScrollReveal from '../hooks/useScrollReveal';
-import { API_URL } from '../config';
-import { principal, projects as projectsData, services as servicesData, team as teamData } from '../data';
+import { principal, services as servicesData, team as teamData } from '../data';
+import { getInitialProjects, fetchProjectsCached, getProjectCardImage } from '../utils/projectsCache';
+import { SERVICE_OPTIONS, LOCATION_OPTIONS, buildWhatsAppBriefUrl } from '../data/enquiryOptions';
 
 const iconMap = {
   Ruler, Map, Briefcase, FileText, Globe, Trees, Layers, ShieldCheck, HardHat, MapPin
@@ -37,26 +38,22 @@ const Home = () => {
   const [missionSlide, setMissionSlide] = useState(0);
   const [isHeroPaused] = useState(false);
 
-  const [recentProjects, setRecentProjects] = useState([]);
+  const [recentProjects, setRecentProjects] = useState(() => getInitialProjects().slice(0, 4));
   const [services] = useState(servicesData.slice(0, 4));
   const [team] = useState(teamData.slice(0, 3));
+  const [quickService, setQuickService] = useState('');
+  const [quickLocation, setQuickLocation] = useState('');
 
   useEffect(() => {
-    const fetchRecentProjects = async () => {
-      try {
-        const response = await fetch(`${API_URL}/projects`);
-        if (response.ok) {
-          const data = await response.json();
-          // Guard: an empty database must not leave the section on skeletons
-          setRecentProjects(Array.isArray(data) && data.length > 0 ? data.slice(0, 4) : projectsData.slice(0, 4));
-        } else {
-          setRecentProjects(projectsData.slice(0, 4)); // fallback to static
-        }
-      } catch {
-        setRecentProjects(projectsData.slice(0, 4)); // fallback to static
+    let mounted = true;
+    fetchProjectsCached().then((data) => {
+      if (mounted && Array.isArray(data) && data.length > 0) {
+        setRecentProjects(data.slice(0, 4));
       }
+    });
+    return () => {
+      mounted = false;
     };
-    fetchRecentProjects();
   }, []);
 
   const [statsRef] = useInView(0.3);
@@ -393,6 +390,8 @@ const Home = () => {
                           src={service.image}
                           alt={service.title}
                           className="w-full h-full object-cover"
+                          loading="lazy"
+                          decoding="async"
                         />
                       </div>
                     ) : (
@@ -507,19 +506,27 @@ const Home = () => {
 
           {recentProjects.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {recentProjects.map((project, idx) => (
+              {recentProjects.map((project, idx) => {
+                const cardImg = getProjectCardImage(project);
+                return (
                 <Link
-                  key={idx}
+                  key={project.id || idx}
                   to={`/portfolio/${project.id || idx + 1}`}
                   className={`reveal group relative overflow-hidden rounded-2xl ${idx === 0 ? 'h-[400px] md:h-[500px]' : 'h-[350px] md:h-[400px]'}`}
                 >
-                  {project.image ? (
+                  {cardImg ? (
                     <img
-                      src={project.image}
+                      src={cardImg}
                       alt={project.title}
                       className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
                       loading="lazy"
                       decoding="async"
+                      onError={(e) => {
+                        if (project.image && !e.currentTarget.dataset.fallback) {
+                          e.currentTarget.dataset.fallback = '1';
+                          e.currentTarget.src = project.image;
+                        }
+                      }}
                     />
                   ) : (
                     <div className="w-full h-full bg-white/5 flex items-center justify-center">
@@ -546,17 +553,10 @@ const Home = () => {
                     <ArrowRight className="h-5 w-5 transform -rotate-45" />
                   </div>
                 </Link>
-              ))}
+                );
+              })}
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {[1, 2, 3, 4].map(i => (
-                <div key={i} className="rounded-2xl overflow-hidden bg-white/5" style={{ height: i <= 2 ? '400px' : '350px' }}>
-                  <div className="w-full h-full skeleton opacity-20" />
-                </div>
-              ))}
-            </div>
-          )}
+          ) : null}
 
           <div className="text-center mt-10 md:hidden">
             <Link to="/portfolio" className="btn-primary text-sm uppercase tracking-wider">
@@ -619,7 +619,11 @@ const Home = () => {
                 {/* Slide dots */}
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2 z-10">
                   {aboutCarouselImages.map((_, i) => (
-                    <button key={i} onClick={() => setAboutSlide(i)}
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={`View standards image ${i + 1}`}
+                      onClick={() => setAboutSlide(i)}
                       className={`transition-all duration-300 rounded-full ${i === aboutSlide ? 'w-6 h-2 bg-primary shadow-primary-glow' : 'w-2 h-2 bg-white/50'}`}
                     />
                   ))}
@@ -656,7 +660,11 @@ const Home = () => {
                 <div className="absolute inset-0 bg-gradient-to-t from-secondary/20 to-transparent" />
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2 z-10">
                   {missionImages.map((_, i) => (
-                    <button key={i} onClick={() => setMissionSlide(i)}
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={`View mission image ${i + 1}`}
+                      onClick={() => setMissionSlide(i)}
                       className={`transition-all duration-300 rounded-full ${i === missionSlide ? 'w-6 h-2 bg-primary shadow-primary-glow' : 'w-2 h-2 bg-white/50'}`}
                     />
                   ))}
@@ -888,24 +896,91 @@ const Home = () => {
           <h2 className="text-3xl sm:text-4xl md:text-5xl font-display font-bold text-white mb-6 leading-tight">
             Consult on Your Land or<br className="hidden sm:block" /> Engineering Project
           </h2>
-          <p className="text-white/60 text-base sm:text-lg max-w-2xl mx-auto mb-10 font-light leading-relaxed">
-            Ensure your boundary definitions, estate layouts, and topographical datasets are executed under statutory surveyor oversight with certified lodgment.
+          <p className="text-white/60 text-base sm:text-lg max-w-2xl mx-auto mb-8 font-light leading-relaxed">
+            Tap your survey need and parcel area below to send a pre-filled brief instantly—no long forms required.
           </p>
+
+          {/* 1-Click Quick-Select Brief Strip */}
+          <div className="max-w-3xl mx-auto mb-9 bg-white/[0.04] border border-white/10 rounded-3xl p-5 sm:p-6 text-left space-y-4">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary mb-2.5">
+                1. Tap what you need
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {SERVICE_OPTIONS.map((opt) => {
+                  const active = quickService === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setQuickService(active ? '' : opt.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-200 border ${
+                        active
+                          ? 'bg-primary text-white border-primary shadow-primary-glow'
+                          : 'bg-white/5 text-white/75 border-white/10 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/50 mb-2.5">
+                2. Tap parcel area (optional)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {LOCATION_OPTIONS.filter((loc) => loc !== 'Other Location').map((loc) => {
+                  const active = quickLocation === loc;
+                  return (
+                    <button
+                      key={loc}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setQuickLocation(active ? '' : loc)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all duration-200 border ${
+                        active
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/60'
+                          : 'bg-white/[0.03] text-white/65 border-white/10 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {loc}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
-            <Link
-              to="/contact"
-              className="bg-primary text-white px-8 py-4 rounded-2xl font-bold text-sm uppercase tracking-wider shadow-primary-glow hover:bg-primary-dark hover:shadow-primary-glow-lg hover:-translate-y-0.5 transition-all duration-300 flex items-center justify-center gap-2 group w-full sm:w-auto"
-            >
-              Make an Enquiry <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
-            </Link>
             <a
-              href="https://wa.me/2348034618227?text=Hello%20Sourceline%20Limited,%20I%20would%20like%20to%20consult%20with%20your%20survey%20team%20regarding%20a%20property/project."
+              href={buildWhatsAppBriefUrl({
+                serviceType: quickService,
+                location: quickLocation,
+              })}
               target="_blank"
               rel="noopener noreferrer"
               className="bg-emerald-600 hover:bg-emerald-700 text-white px-8 py-4 rounded-2xl font-bold text-sm uppercase tracking-wider transition-all duration-300 flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/20 w-full sm:w-auto hover:-translate-y-0.5"
             >
-              Consult on WhatsApp
+              {quickService || quickLocation ? 'Send Selection on WhatsApp' : 'Consult on WhatsApp'}
             </a>
+            <Link
+              to={`/contact${
+                quickService || quickLocation
+                  ? `?${new URLSearchParams({
+                      ...(quickService ? { service: quickService } : {}),
+                      ...(quickLocation ? { location: quickLocation } : {}),
+                    }).toString()}`
+                  : ''
+              }`}
+              className="bg-primary text-white px-8 py-4 rounded-2xl font-bold text-sm uppercase tracking-wider shadow-primary-glow hover:bg-primary-dark hover:shadow-primary-glow-lg hover:-translate-y-0.5 transition-all duration-300 flex items-center justify-center gap-2 group w-full sm:w-auto"
+            >
+              {quickService || quickLocation ? 'Complete Brief' : 'Make an Enquiry'}{' '}
+              <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
+            </Link>
           </div>
           <p className="text-[11px] text-white/40 mt-8 uppercase tracking-widest font-mono">
             All professional fee assessments comply with the SURCON / NIS approved Scale of Fees

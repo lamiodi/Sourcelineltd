@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { InstagramLogo, LinkedinLogo, TwitterLogo, EnvelopeSimple, Phone, MapPin, ArrowUpRight, CaretUp } from '@phosphor-icons/react';
+import { InstagramLogo, WhatsappLogo, EnvelopeSimple, Phone, MapPin, ArrowUpRight, CaretUp } from '@phosphor-icons/react';
 import { principal } from '../data';
 
 const Footer = () => {
@@ -56,28 +56,34 @@ const Footer = () => {
                 target="_blank" 
                 rel="noopener noreferrer"
                 title="Follow Sourceline on Instagram"
+                aria-label="Follow Sourceline on Instagram"
                 className="w-9 h-9 rounded-lg bg-white/5 hover:bg-primary/20 hover:text-primary hover:border-primary/40 border border-white/10 flex items-center justify-center text-white/70 transition-all duration-200"
               >
                 <InstagramLogo className="w-4 h-4" />
               </a>
               <a 
-                href="#" 
+                href="https://wa.me/2348034618227?text=Hello%20Sourceline%20Limited,%20I%20would%20like%20to%20consult%20on%20a%20survey%20project."
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Chat with Sourceline on WhatsApp"
+                aria-label="Chat with Sourceline on WhatsApp"
                 className="w-9 h-9 rounded-lg bg-white/5 hover:bg-primary/20 hover:text-primary hover:border-primary/40 border border-white/10 flex items-center justify-center text-white/70 transition-all duration-200"
-                title="Sourceline on LinkedIn"
               >
-                <LinkedinLogo className="w-4 h-4" weight="fill" />
+                <WhatsappLogo className="w-4 h-4" weight="fill" />
               </a>
               <a 
-                href="#" 
+                href="tel:+2348034618227" 
+                title="Call Sourceline Limited"
+                aria-label="Call Sourceline Limited"
                 className="w-9 h-9 rounded-lg bg-white/5 hover:bg-primary/20 hover:text-primary hover:border-primary/40 border border-white/10 flex items-center justify-center text-white/70 transition-all duration-200"
-                title="Sourceline on Twitter"
               >
-                <TwitterLogo className="w-4 h-4" weight="fill" />
+                <Phone className="w-4 h-4" />
               </a>
               <a 
                 href="mailto:sourcelineltd@gmail.com" 
                 className="w-9 h-9 rounded-lg bg-white/5 hover:bg-primary/20 hover:text-primary hover:border-primary/40 border border-white/10 flex items-center justify-center text-white/70 transition-all duration-200"
                 title="Email Sourceline Limited"
+                aria-label="Email Sourceline Limited"
               >
                 <EnvelopeSimple className="w-4 h-4" />
               </a>

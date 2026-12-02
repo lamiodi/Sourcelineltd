@@ -2,81 +2,83 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, MapPin, Ruler, CheckCircle, Buildings as Building, Camera } from '@phosphor-icons/react';
 import SEO from '../components/SEO';
+import useScrollReveal from '../hooks/useScrollReveal';
 import { API_URL } from '../config';
 import { projects as staticProjectsData } from '../data';
 import { projectImageAlt, projectTitle } from '../seo/meta';
-
-/* ── Scroll reveal hook ────────────────── */
-const useScrollReveal = () => {
-    useEffect(() => {
-        const els = document.querySelectorAll('.reveal, .reveal-left, .reveal-right, .reveal-scale');
-        const obs = new IntersectionObserver(
-            (entries) => {
-                entries.forEach(entry => {
-                    if (entry.isIntersecting) {
-                        entry.target.classList.add('revealed');
-                        obs.unobserve(entry.target);
-                    }
-                });
-            },
-            { threshold: 0.1, rootMargin: '0px 0px -40px 0px' }
-        );
-        els.forEach(el => obs.observe(el));
-        return () => obs.disconnect();
-    }, []);
-};
+import { getInitialProjectById, getInitialProjects, fetchProjectsCached, getProjectCardImage } from '../utils/projectsCache';
 
 const ProjectDetail = () => {
     const { id } = useParams();
-    const [project, setProject] = useState(null);
-    const [projectsData, setProjectsData] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [project, setProject] = useState(() => getInitialProjectById(id));
+    const [projectsData, setProjectsData] = useState(() => getInitialProjects());
+    const [loading, setLoading] = useState(() => !getInitialProjectById(id));
     const [error, setError] = useState(null);
     const [activeGalleryIndex, setActiveGalleryIndex] = useState(0);
 
     useScrollReveal();
 
     useEffect(() => {
+        let mounted = true;
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+
+        const initialMatch = getInitialProjectById(id);
+        setProject(initialMatch);
+        setProjectsData(getInitialProjects());
+        setLoading(!initialMatch);
+        setError(null);
+        setActiveGalleryIndex(0);
+        window.scrollTo(0, 0);
+
         const fetchProjectData = async () => {
-            setLoading(true);
             try {
-                // Fetch the single project
-                const projectRes = await fetch(`${API_URL}/projects/${id}`);
-                if (projectRes.ok) {
-                    const projectData = await projectRes.json();
-                    setProject(projectData);
-                } else {
-                    // Fallback to static
-                    const fallbackProject = staticProjectsData.find(p => String(p.id) === String(id));
-                    if (fallbackProject) setProject(fallbackProject);
-                    else throw new Error('Project not found');
+                const [projectRes, allProjects] = await Promise.all([
+                    fetch(`${API_URL}/projects/${id}`, { signal: controller?.signal }).catch(() => null),
+                    fetchProjectsCached(),
+                ]);
+
+                if (!mounted) return;
+
+                if (Array.isArray(allProjects) && allProjects.length > 0) {
+                    setProjectsData(allProjects);
                 }
 
-                // Fetch all projects to calculate next/prev and related
-                const allRes = await fetch(`${API_URL}/projects`);
-                if (allRes.ok) {
-                    const allData = await allRes.json();
-                    setProjectsData(Array.isArray(allData) && allData.length > 0 ? allData : staticProjectsData);
-                } else {
-                    setProjectsData(staticProjectsData);
+                if (projectRes && projectRes.ok) {
+                    const projectData = await projectRes.json();
+                    if (mounted && projectData) {
+                        setProject(projectData);
+                    }
+                } else if (!initialMatch) {
+                    const fallbackProject = staticProjectsData.find(p => String(p.id) === String(id));
+                    if (fallbackProject) {
+                        setProject(fallbackProject);
+                    } else {
+                        setError('Project not found');
+                    }
                 }
             } catch (err) {
-                // Complete fallback to static if API fails entirely
-                const fallbackProject = staticProjectsData.find(p => String(p.id) === String(id));
-                if (fallbackProject) {
-                    setProject(fallbackProject);
-                    setProjectsData(staticProjectsData);
-                } else {
-                    setError(err.message);
+                if (!mounted) return;
+                if (!initialMatch) {
+                    const fallbackProject = staticProjectsData.find(p => String(p.id) === String(id));
+                    if (fallbackProject) {
+                        setProject(fallbackProject);
+                    } else {
+                        setError(err.message || 'Project not found');
+                    }
                 }
             } finally {
-                setLoading(false);
+                if (timer) clearTimeout(timer);
+                if (mounted) setLoading(false);
             }
         };
 
         fetchProjectData();
-        window.scrollTo(0, 0);
-        setActiveGalleryIndex(0);
+        return () => {
+            mounted = false;
+            if (timer) clearTimeout(timer);
+            if (controller) controller.abort();
+        };
     }, [id]);
 
     // Find previous and next projects for navigation
@@ -119,12 +121,12 @@ const ProjectDetail = () => {
     }
 
     const projectImage = project.image || '/images/project-placeholder.png';
-    const placeholder = '/images/project-placeholder.png';
 
-    // Build gallery: use project.gallery if available, otherwise create 7 slots
+    // Build gallery: only show multiple slides when genuine gallery images exist
     const galleryImages = project.gallery && project.gallery.length > 0
         ? project.gallery
-        : [projectImage, placeholder, placeholder, placeholder, placeholder, placeholder, placeholder];
+        : [projectImage];
+    const hasMultipleGalleryImages = galleryImages.length > 1;
 
     return (
         <div className="font-sans">
@@ -182,48 +184,56 @@ const ProjectDetail = () => {
                             className="w-full h-[300px] md:h-[500px] lg:h-[600px] object-cover transition-opacity duration-500"
                         />
 
-                        {/* Image counter badge */}
-                        <div className="absolute top-4 right-4 bg-black/50 backdrop-blur-sm text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5">
-                            <Camera className="h-3.5 w-3.5" />
-                            {activeGalleryIndex + 1} / {galleryImages.length}
-                        </div>
+                        {/* Image counter badge & controls (only when multiple images exist) */}
+                        {hasMultipleGalleryImages && (
+                            <>
+                                <div className="absolute top-4 right-4 bg-black/50 backdrop-blur-sm text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                                    <Camera className="h-3.5 w-3.5" />
+                                    {activeGalleryIndex + 1} / {galleryImages.length}
+                                </div>
 
-                        {/* Arrow Controls */}
-                        <button
-                            onClick={() => setActiveGalleryIndex(p => (p - 1 + galleryImages.length) % galleryImages.length)}
-                            className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/80 backdrop-blur-sm rounded-xl flex items-center justify-center text-secondary hover:bg-white hover:scale-105 transition-all opacity-0 group-hover:opacity-100 shadow-md"
-                            aria-label="Previous image"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </button>
-                        <button
-                            onClick={() => setActiveGalleryIndex(p => (p + 1) % galleryImages.length)}
-                            className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/80 backdrop-blur-sm rounded-xl flex items-center justify-center text-secondary hover:bg-white hover:scale-105 transition-all opacity-0 group-hover:opacity-100 shadow-md"
-                            aria-label="Next image"
-                        >
-                            <ArrowRight className="h-4 w-4" />
-                        </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveGalleryIndex(p => (p - 1 + galleryImages.length) % galleryImages.length)}
+                                    className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/80 backdrop-blur-sm rounded-xl flex items-center justify-center text-secondary hover:bg-white hover:scale-105 transition-all opacity-0 group-hover:opacity-100 shadow-md"
+                                    aria-label="Previous image"
+                                >
+                                    <ArrowLeft className="h-4 w-4" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveGalleryIndex(p => (p + 1) % galleryImages.length)}
+                                    className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/80 backdrop-blur-sm rounded-xl flex items-center justify-center text-secondary hover:bg-white hover:scale-105 transition-all opacity-0 group-hover:opacity-100 shadow-md"
+                                    aria-label="Next image"
+                                >
+                                    <ArrowRight className="h-4 w-4" />
+                                </button>
+                            </>
+                        )}
                     </div>
 
                     {/* Thumbnail Strip */}
-                    <div className="flex gap-2 mt-4 overflow-x-auto pb-2 scrollbar-hide">
-                        {galleryImages.map((img, idx) => (
-                            <button
-                                key={idx}
-                                onClick={() => setActiveGalleryIndex(idx)}
-                                className={`shrink-0 rounded-xl overflow-hidden border-2 transition-all duration-300 ${idx === activeGalleryIndex
-                                        ? 'border-primary shadow-md scale-105'
-                                        : 'border-transparent opacity-60 hover:opacity-100'
-                                    }`}
-                            >
-                                <img
-                                    src={img}
-                                    alt={`${project.title} thumbnail ${idx + 1}`}
-                                    className="w-20 h-14 md:w-24 md:h-16 object-cover"
-                                />
-                            </button>
-                        ))}
-                    </div>
+                    {hasMultipleGalleryImages && (
+                        <div className="flex gap-2 mt-4 overflow-x-auto pb-2 scrollbar-hide">
+                            {galleryImages.map((img, idx) => (
+                                <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => setActiveGalleryIndex(idx)}
+                                    className={`shrink-0 rounded-xl overflow-hidden border-2 transition-all duration-300 ${idx === activeGalleryIndex
+                                            ? 'border-primary shadow-md scale-105'
+                                            : 'border-transparent opacity-60 hover:opacity-100'
+                                        }`}
+                                >
+                                    <img
+                                        src={img}
+                                        alt={`${project.title} thumbnail ${idx + 1}`}
+                                        className="w-20 h-14 md:w-24 md:h-16 object-cover"
+                                    />
+                                </button>
+                            ))}
+                        </div>
+                    )}
                 </div>
             </section>
 
@@ -359,14 +369,23 @@ const ProjectDetail = () => {
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 stagger-children">
-                            {relatedProjects.map((rp) => (
+                            {relatedProjects.map((rp) => {
+                                const rpImg = getProjectCardImage(rp) || '/images/project-placeholder.png';
+                                return (
                                 <Link key={rp.id} to={`/portfolio/${rp.id}`} className="reveal group">
                                     <div className="overflow-hidden rounded-2xl mb-4 relative">
                                         <img
-                                            src={rp.image || '/images/project-placeholder.png'}
+                                            src={rpImg}
                                             alt={rp.title}
                                             className="w-full h-64 object-cover transition-transform duration-700 group-hover:scale-105"
                                             loading="lazy"
+                                            decoding="async"
+                                            onError={(e) => {
+                                                if (rp.image && !e.currentTarget.dataset.fallback) {
+                                                    e.currentTarget.dataset.fallback = '1';
+                                                    e.currentTarget.src = rp.image;
+                                                }
+                                            }}
                                         />
                                         <div className="absolute inset-0 bg-gradient-to-t from-secondary/50 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                                     </div>
@@ -376,7 +395,8 @@ const ProjectDetail = () => {
                                         <span className="font-semibold uppercase tracking-wide">{rp.location}</span>
                                     </div>
                                 </Link>
-                            ))}
+                                );
+                            })}
                         </div>
                     </div>
                 </section>

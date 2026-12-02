@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Footer from './Footer';
-import { ChatCircle as MessageCircle, ArrowUp } from '@phosphor-icons/react';
+import { ChatCircle as MessageCircle, ArrowUp, ArrowRight } from '@phosphor-icons/react';
+import { SERVICE_OPTIONS, buildWhatsAppBriefUrl } from '../data/enquiryOptions';
 
 const Layout = ({ children }) => {
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -116,24 +117,36 @@ const Layout = ({ children }) => {
           </div>
 
           {/* Body */}
-          <div className="p-6 bg-gray-50/50">
-            <div className="bg-white p-4 rounded-2xl rounded-tl-none shadow-sm border border-gray-100 max-w-[85%] relative">
-              <p className="text-gray-700 text-sm leading-relaxed">
-                Hello! 👋 <br />
-                Welcome to Sourceline Limited. How can we help you with your surveying needs today?
+          <div className="p-5 bg-gray-50/50 space-y-4">
+            <div className="bg-white p-3.5 rounded-2xl rounded-tl-none shadow-sm border border-gray-100 relative">
+              <p className="text-gray-700 text-xs sm:text-sm leading-relaxed">
+                Hello! Tap what you need below to message our survey team instantly:
               </p>
-              <span className="text-[10px] text-gray-400 mt-2 block text-right">09:00 AM</span>
             </div>
 
-            <a 
-              href="https://wa.me/2348034618227?text=Hello! I'm interested in your surveying services."
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-6 w-full bg-primary hover:bg-primary-dark text-white py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-primary/20 transition-all duration-300 hover:-translate-y-1 active:scale-95"
+            <div className="space-y-1.5">
+              {SERVICE_OPTIONS.slice(0, 5).map((opt) => (
+                <a
+                  key={opt.id}
+                  href={buildWhatsAppBriefUrl({ serviceType: opt.id })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white hover:bg-primary/5 border border-gray-200 hover:border-primary/40 text-secondary text-xs font-semibold transition-all group"
+                >
+                  <span>{opt.label}</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-primary opacity-70 group-hover:translate-x-0.5 transition-transform" />
+                </a>
+              ))}
+            </div>
+
+            <Link
+              to="/contact"
+              onClick={() => setIsOpen(false)}
+              className="w-full bg-primary hover:bg-primary-dark text-white py-3 rounded-2xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-primary/20 transition-all duration-300"
             >
-              <MessageCircle className="h-5 w-5 fill-current" />
-              Start Chat on WhatsApp
-            </a>
+              <MessageCircle className="h-4 w-4 fill-current" />
+              Customize Full Brief
+            </Link>
           </div>
 
           {/* Footer */}

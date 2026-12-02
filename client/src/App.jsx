@@ -7,8 +7,8 @@ import {
   Briefcase, 
   Article, 
   EnvelopeSimple, 
-  Users,
-  ArrowRight
+  ArrowRight,
+  PaperPlaneTilt
 } from '@phosphor-icons/react';
 import './App.css';
 
@@ -35,11 +35,11 @@ const Login = lazy(() => import('./pages/admin/Login'));
 const PointConverter = lazy(() => import('./pages/PointConverter'));
 const ProjectList = lazy(() => import('./pages/admin/ProjectList'));
 const ProjectForm = lazy(() => import('./pages/admin/ProjectForm'));
-const DailyReports = lazy(() => import('./pages/admin/DailyReports'));
 const ContactList = lazy(() => import('./pages/admin/ContactList'));
 const BlogList = lazy(() => import('./pages/admin/BlogList'));
 const BlogForm = lazy(() => import('./pages/admin/BlogForm'));
 const SubscriberList = lazy(() => import('./pages/admin/SubscriberList'));
+const EmailCenter = lazy(() => import('./pages/admin/EmailCenter'));
 
 const RouteLoading = () => (
   <div className="min-h-[60vh] flex flex-col items-center justify-center p-8">
@@ -149,15 +149,15 @@ function App() {
                     <p className="mt-1 text-xs text-gray-500">View newsletter subscribers and export email lists to CSV.</p>
                   </Link>
 
-                  <Link to="/admin/daily-reports" className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 hover:border-primary/50 hover:shadow-md transition-all group">
-                    <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4 group-hover:bg-rose-600 group-hover:text-white transition">
-                      <Users className="h-5 w-5" />
+                  <Link to="/admin/email" className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 hover:border-primary/50 hover:shadow-md transition-all group">
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 group-hover:bg-amber-600 group-hover:text-white transition">
+                      <PaperPlaneTilt className="h-5 w-5" />
                     </div>
                     <h3 className="text-base font-bold text-gray-900 group-hover:text-primary transition flex items-center justify-between">
-                      Daily Field Reports
+                      Send Email
                       <ArrowRight className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
                     </h3>
-                    <p className="mt-1 text-xs text-gray-500">Field team logs and automatic daily executive email summaries.</p>
+                    <p className="mt-1 text-xs text-gray-500">Compose and send official emails from fajimi.adebayo@sourcelinelimited.com.</p>
                   </Link>
                 </div>
               </div>
@@ -211,10 +211,10 @@ function App() {
               </Suspense>
             } />
 
-            {/* Daily Reports */}
-            <Route path="daily-reports" element={
+            {/* Admin Email Center */}
+            <Route path="email" element={
               <Suspense fallback={<RouteLoading />}>
-                <DailyReports />
+                <EmailCenter />
               </Suspense>
             } />
           </Route>

@@ -128,7 +128,6 @@ The client will be available at `http://localhost:5173` and the server at `http:
 - `GET/POST/PUT/DELETE /api/blog` - Blog CRUD
 - `GET/DELETE /api/contact`, `PUT /api/contact/:id/status` - Lead inbox + status
 - `GET/DELETE /api/newsletter` - Subscriber management
-- `GET/POST /api/daily-reports` - Daily field reports (cron email at 17:10 Mon-Fri)
 
 ## Deployment
 

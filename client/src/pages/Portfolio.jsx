@@ -4,8 +4,7 @@ import { Link } from 'react-router-dom';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import SEO from '../components/SEO';
-import { API_URL } from '../config';
-import { projects as staticProjectsData } from '../data';
+import { getInitialProjects, fetchProjectsCached, getProjectCardImage } from '../utils/projectsCache';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -47,8 +46,7 @@ const AnimatedCounter = ({ value, suffix = '' }) => {
 const Portfolio = () => {
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
-  const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [projects, setProjects] = useState(() => getInitialProjects());
 
   const heroRef = useRef(null);
   const heroImgRef = useRef(null);
@@ -57,22 +55,15 @@ const Portfolio = () => {
   const ctaRef = useRef(null);
 
   useEffect(() => {
-    const fetchProjects = async () => {
-      try {
-        const response = await fetch(`${API_URL}/projects`);
-        if (response.ok) {
-          const data = await response.json();
-          setProjects(Array.isArray(data) && data.length > 0 ? data : staticProjectsData);
-        } else {
-          setProjects(staticProjectsData);
-        }
-      } catch {
-        setProjects(staticProjectsData);
-      } finally {
-        setLoading(false);
+    let mounted = true;
+    fetchProjectsCached().then((data) => {
+      if (mounted && Array.isArray(data) && data.length > 0) {
+        setProjects(data);
       }
+    });
+    return () => {
+      mounted = false;
     };
-    fetchProjects();
   }, []);
 
   /* ── GSAP Animations ── */
@@ -105,32 +96,6 @@ const Portfolio = () => {
 
     return () => ctx.revert();
   }, []);
-
-  // Grid stagger
-  useLayoutEffect(() => {
-    if (!gridRef.current || loading) return;
-    const ctx = gsap.context(() => {
-      const cards = gridRef.current.querySelectorAll('.project-card');
-      gsap.fromTo(
-        cards,
-        { y: 80, opacity: 0, scale: 0.95 },
-        {
-          y: 0,
-          opacity: 1,
-          scale: 1,
-          duration: 0.8,
-          stagger: 0.08,
-          ease: 'power3.out',
-          scrollTrigger: {
-            trigger: gridRef.current,
-            start: 'top 85%',
-            once: true,
-          },
-        }
-      );
-    }, gridRef);
-    return () => ctx.revert();
-  }, [projects, filter, search, loading]);
 
   // Trust section items
   useLayoutEffect(() => {
@@ -207,7 +172,7 @@ const Portfolio = () => {
   ];
 
   return (
-    <main className="overflow-x-hidden w-full max-w-full font-sans">
+    <div className="overflow-x-hidden w-full max-w-full font-sans">
       <SEO />
 
       {/* ═══ CINEMATIC HERO ═══════════════════════════════════════ */}
@@ -299,32 +264,30 @@ const Portfolio = () => {
           </div>
 
           {/* Projects Display */}
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {[1, 2, 3].map(i => (
-                <div key={i} className="rounded-2xl overflow-hidden">
-                  <div className="h-80 skeleton" />
-                  <div className="p-4 space-y-2">
-                    <div className="h-5 skeleton rounded-lg w-2/3" />
-                    <div className="h-3 skeleton rounded w-1/2" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : filteredProjects.length > 0 ? (
+          {filteredProjects.length > 0 ? (
             <div ref={gridRef}>
               {/* ── Featured Projects (first 2) ── */}
               {featuredProjects.length > 0 && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
-                  {featuredProjects.map((project) => (
+                  {featuredProjects.map((project) => {
+                    const cardImg = getProjectCardImage(project);
+                    return (
                     <Link key={project.id} to={`/portfolio/${project.id}`} className="project-card group block">
                       <div className="relative rounded-3xl overflow-hidden h-[400px] lg:h-[480px] bg-gray-50">
-                        {project.image ? (
+                        {cardImg ? (
                           <img
-                            src={project.image}
+                            src={cardImg}
                             alt={project.title}
                             className="w-full h-full object-cover transition-transform duration-[1.2s] ease-out group-hover:scale-105"
-                            loading="lazy"
+                            loading="eager"
+                            fetchPriority="high"
+                            decoding="async"
+                            onError={(e) => {
+                              if (project.image && !e.currentTarget.dataset.fallback) {
+                                e.currentTarget.dataset.fallback = '1';
+                                e.currentTarget.src = project.image;
+                              }
+                            }}
                             style={{ filter: 'contrast(1.05)' }}
                           />
                         ) : (
@@ -359,14 +322,17 @@ const Portfolio = () => {
                         </div>
                       </div>
                     </Link>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
               {/* ── Remaining projects — bento grid ── */}
               {gridProjects.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8" style={{ gridAutoFlow: 'dense' }}>
-                  {gridProjects.map((project) => (
+                  {gridProjects.map((project) => {
+                    const cardImg = getProjectCardImage(project);
+                    return (
                     <Link key={project.id} to={`/portfolio/${project.id}`} className="project-card group block">
                       <div className="overflow-hidden rounded-2xl mb-5 relative bg-gray-50">
                         <div className="absolute top-4 left-4 z-10">
@@ -377,12 +343,19 @@ const Portfolio = () => {
                         <div className="absolute top-4 right-4 z-10 w-9 h-9 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center opacity-0 -translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-500">
                           <ArrowRight className="h-3.5 w-3.5 text-white -rotate-45" />
                         </div>
-                        {project.image ? (
+                        {cardImg ? (
                           <img
-                            src={project.image}
+                            src={cardImg}
                             alt={project.title}
                             className="w-full h-80 object-cover transition-all duration-[1s] ease-out group-hover:scale-[1.06]"
                             loading="lazy"
+                            decoding="async"
+                            onError={(e) => {
+                              if (project.image && !e.currentTarget.dataset.fallback) {
+                                e.currentTarget.dataset.fallback = '1';
+                                e.currentTarget.src = project.image;
+                              }
+                            }}
                             style={{ filter: 'contrast(1.03)' }}
                           />
                         ) : (
@@ -400,7 +373,8 @@ const Portfolio = () => {
                       </div>
                       <p className="text-gray-400 leading-relaxed text-sm line-clamp-2 font-light">{project.description}</p>
                     </Link>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -505,7 +479,7 @@ const Portfolio = () => {
           </div>
         </div>
       </section>
-    </main>
+    </div>
   );
 };
 

@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
 
 // In-memory temporary storage for active field transfers
 // Key: normalized 6-character code (e.g., "739214")
-// Value: { id, code, displayCode, filename, content, pointCount, fileSize, createdAt, expiresAt }
+// Value: { id, code, displayCode, deleteToken, filename, content, pointCount, fileSize, createdAt, expiresAt }
 const activeTransfers = new Map();
 
 // Abuse limits: this endpoint is public, so cap what one IP (or several) can
@@ -12,6 +13,15 @@ const activeTransfers = new Map();
 // total memory bounded (~100MB worst case on a 512MB instance).
 const MAX_CONTENT_BYTES = 2 * 1024 * 1024; // 2MB per transfer
 const MAX_ACTIVE_TRANSFERS = 50;
+
+// Tighter per-IP rate limit on PIN lookup / download / delete to prevent PIN brute-forcing
+const pinLookupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many PIN lookup attempts. Please wait a few minutes and try again.' }
+});
 
 // Drop expired entries and return how many slots remain
 function purgeExpired() {
@@ -23,15 +33,23 @@ function purgeExpired() {
   }
 }
 
-// Helper: Generate a unique, user-friendly 6-digit numerical transfer PIN
+// Helper: Generate a unique, cryptographically random 6-digit numerical transfer PIN
 function generateTransferPin() {
   for (let i = 0; i < 100; i++) {
-    const pin = Math.floor(100000 + Math.random() * 900000).toString();
+    const pin = crypto.randomInt(100000, 1000000).toString();
     if (!activeTransfers.has(pin)) {
       return pin;
     }
   }
   return crypto.randomBytes(3).toString('hex').toUpperCase();
+}
+
+function tokensMatch(expectedToken, providedToken) {
+  if (typeof expectedToken !== 'string' || typeof providedToken !== 'string') return false;
+  const a = Buffer.from(expectedToken, 'utf8');
+  const b = Buffer.from(providedToken, 'utf8');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 // Auto-purge routine: run every 30 seconds to clean up expired files (> 1 hour)
@@ -78,11 +96,13 @@ router.post('/upload', (req, res) => {
     const pin = generateTransferPin();
     const displayCode = `${pin.slice(0, 3)}-${pin.slice(3)}`;
     const id = crypto.randomUUID();
+    const deleteToken = crypto.randomBytes(16).toString('hex');
 
     const transferData = {
       id,
       code: pin,
       displayCode,
+      deleteToken,
       filename: finalFilename,
       content: content.trim(),
       pointCount: Number(pointCount) || 0,
@@ -99,6 +119,7 @@ router.post('/upload', (req, res) => {
       id,
       code: pin,
       displayCode,
+      deleteToken,
       filename: finalFilename,
       pointCount: transferData.pointCount,
       fileSize: transferData.fileSize,
@@ -117,7 +138,7 @@ router.post('/upload', (req, res) => {
  * GET /api/field-transfer/:code
  * Fetch temporary transfer by PIN code.
  */
-router.get('/:code', (req, res) => {
+router.get('/:code', pinLookupLimiter, (req, res) => {
   try {
     const rawCode = req.params.code || '';
     const cleanCode = rawCode.replace(/[^a-zA-Z0-9]/g, '');
@@ -162,7 +183,7 @@ router.get('/:code', (req, res) => {
  * GET /api/field-transfer/:code/download
  * Direct download endpoint for Data Collector / PDA browsers.
  */
-router.get('/:code/download', (req, res) => {
+router.get('/:code/download', pinLookupLimiter, (req, res) => {
   try {
     const rawCode = req.params.code || '';
     const cleanCode = rawCode.replace(/[^a-zA-Z0-9]/g, '');
@@ -190,19 +211,25 @@ router.get('/:code/download', (req, res) => {
 
 /**
  * DELETE /api/field-transfer/:code
- * Immediate manual purge by surveyor.
+ * Immediate manual purge by surveyor (requires creator deleteToken).
  */
-router.delete('/:code', (req, res) => {
+router.delete('/:code', pinLookupLimiter, (req, res) => {
   try {
     const rawCode = req.params.code || '';
     const cleanCode = rawCode.replace(/[^a-zA-Z0-9]/g, '');
+    const transfer = activeTransfers.get(cleanCode);
 
-    if (activeTransfers.has(cleanCode)) {
-      activeTransfers.delete(cleanCode);
-      return res.json({ success: true, message: 'File was immediately purged from field hub.' });
+    if (!transfer) {
+      return res.status(404).json({ error: 'Transfer not found or already deleted.' });
     }
 
-    return res.status(404).json({ error: 'Transfer not found or already deleted.' });
+    const providedToken = req.headers['x-delete-token'] || req.query.token;
+    if (!tokensMatch(transfer.deleteToken, providedToken)) {
+      return res.status(403).json({ error: 'Valid delete token is required to purge this transfer.' });
+    }
+
+    activeTransfers.delete(cleanCode);
+    return res.json({ success: true, message: 'File was immediately purged from field hub.' });
   } catch (err) {
     console.error('Error deleting field transfer:', err);
     return res.status(500).json({ error: 'Failed to delete transfer package.' });

@@ -23,20 +23,31 @@ const Blog = () => {
   const newsletterRef = useRef(null);
 
   useEffect(() => {
+    let mounted = true;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+
     const fetchPosts = async () => {
       try {
-        const res = await fetch(`${API_URL}/blog`);
+        const res = await fetch(`${API_URL}/blog`, { signal: controller?.signal });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
+          if (mounted && Array.isArray(data) && data.length > 0) {
             setPosts(data);
           }
         }
       } catch (err) {
         console.warn('[Blog] Using static articles fallback:', err.message);
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     };
     fetchPosts();
+    return () => {
+      mounted = false;
+      if (timer) clearTimeout(timer);
+      if (controller) controller.abort();
+    };
   }, []);
 
   /* ── GSAP Animations ── */
@@ -69,32 +80,6 @@ const Blog = () => {
 
     return () => ctx.revert();
   }, []);
-
-  // Grid stagger animation — re-run when filtered posts change
-  useLayoutEffect(() => {
-    if (!gridRef.current) return;
-    const ctx = gsap.context(() => {
-      const cards = gridRef.current.querySelectorAll('.blog-card');
-      gsap.fromTo(
-        cards,
-        { y: 80, opacity: 0, scale: 0.95 },
-        {
-          y: 0,
-          opacity: 1,
-          scale: 1,
-          duration: 0.8,
-          stagger: 0.1,
-          ease: 'power3.out',
-          scrollTrigger: {
-            trigger: gridRef.current,
-            start: 'top 85%',
-            once: true,
-          },
-        }
-      );
-    }, gridRef);
-    return () => ctx.revert();
-  }, [posts, search, activeCategory]);
 
   // Newsletter section reveal
   useLayoutEffect(() => {
@@ -164,7 +149,7 @@ const Blog = () => {
   };
 
   return (
-    <main className="overflow-x-hidden w-full max-w-full font-sans">
+    <div className="overflow-x-hidden w-full max-w-full font-sans">
       <SEO />
 
       {/* ═══ CINEMATIC HERO ═══════════════════════════════════════ */}
@@ -430,7 +415,7 @@ const Blog = () => {
             </button>
           </form>
           {message.text && (
-            <div className={`nl-reveal mt-5 text-sm font-medium ${message.type === 'success' ? 'text-emerald-400' : message.type === 'info' ? 'text-blue-300' : 'text-red-400'}`}>
+            <div className={`mt-5 text-sm font-medium ${message.type === 'success' ? 'text-emerald-400' : message.type === 'info' ? 'text-blue-300' : 'text-red-400'}`}>
               {message.text}
             </div>
           )}
@@ -439,7 +424,7 @@ const Blog = () => {
           </p>
         </div>
       </section>
-    </main>
+    </div>
   );
 };
 

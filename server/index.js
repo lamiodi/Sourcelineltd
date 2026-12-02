@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 console.log('NODE_ENV:', process.env.NODE_ENV);
@@ -31,14 +32,12 @@ const projectRoutes = require('./routes/projects');
 const teamRoutes = require('./routes/team');
 const blogRoutes = require('./routes/blog');
 const newsletterRoutes = require('./routes/newsletter');
-const dailyReportRoutes = require('./routes/dailyReports');
 const fieldTransferRoutes = require('./routes/fieldTransfer');
-const { initCronJobs } = require('./cron/dailyReportCron');
+const emailRoutes = require('./routes/email');
 const { initDbKeepAlive } = require('./cron/dbKeepAliveCron');
 
 // Initialize Cron Jobs
 if (process.env.NODE_ENV !== 'test') {
-  initCronJobs();
   initDbKeepAlive();
 }
 
@@ -77,16 +76,18 @@ app.use('/api/projects', projectRoutes);
 app.use('/api/team', teamRoutes);
 app.use('/api/blog', blogRoutes);
 app.use('/api/newsletter', newsletterRoutes);
-app.use('/api/daily-reports', dailyReportRoutes);
 app.use('/api/field-transfer', fieldTransferRoutes);
+app.use('/api/email', emailRoutes);
 
 app.get('/', (req, res) => {
   res.send('Sourceline Server is running');
 });
 
 // For local development and production
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
+  });
+}
 
 module.exports = app;

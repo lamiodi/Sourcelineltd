@@ -17,7 +17,7 @@ const FaqItem = ({ question, answer, isOpen, onClick, id }) => {
         aria-expanded={isOpen}
         aria-controls={`faq-answer-${id}`}
       >
-        <h3 className="text-lg md:text-xl font-display font-medium text-secondary group-hover:text-primary transition-colors">
+        <h3 id={`faq-question-${id}`} className="text-lg md:text-xl font-display font-medium text-secondary group-hover:text-primary transition-colors">
           {question}
         </h3>
         <motion.span 

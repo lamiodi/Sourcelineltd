@@ -17,13 +17,15 @@ import {
   CaretRight,
   Crosshair,
   ArrowsOut,
-  Check,
   CheckCircle
 } from '@phosphor-icons/react';
 import {
   detectDuplicateCoordinates,
   calculateCadastralLine,
   generateDxfFile,
+  getPointAreaCode,
+  computeCenterPan,
+  computeMetricScaleBar,
   AREA_PALETTES
 } from '../utils/cadastralSurveyUtils';
 
@@ -43,7 +45,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
   // labelMode: 'hidden' | 'short' | 'name' | 'code'
   const [labelMode, setLabelMode] = useState('hidden');
   // Display rotation only; source X/Y/Z values are unchanged.
-  const northRotation = 270;
+  const [northRotation, setNorthRotation] = useState(270);
   const [selectedArea, setSelectedArea] = useState('all');
   const [isolateArea, setIsolateArea] = useState(false);
   const [showHealthScan, setShowHealthScan] = useState(false);
@@ -130,11 +132,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
     const groups = {};
     points.forEach((pt, index) => {
-      let code = (pt.code || '').trim().toUpperCase();
-      if (!code) {
-        const match = (pt.id || pt.name || '').match(/^([a-zA-Z_]+)/);
-        code = match ? match[1].toUpperCase() : 'DEFAULT';
-      }
+      const code = getPointAreaCode(pt);
 
       if (!groups[code]) {
         const paletteIdx = Object.keys(groups).length % AREA_PALETTES.length;
@@ -236,10 +234,14 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
     let area = 0;
     let perimeter = 0;
-    if (activePointsList.length >= 3) {
-      for (let i = 0; i < activePointsList.length; i++) {
-        const p1 = activePointsList[i];
-        const p2 = activePointsList[(i + 1) % activePointsList.length];
+    const isSinglePolygon = selectedArea !== 'all' || areaGroups.groupList.length <= 1;
+    const validPolygonPts = activePointsList.filter(
+      (p) => Number.isFinite(parseFloat(p.easting)) && Number.isFinite(parseFloat(p.northing))
+    );
+    if (isSinglePolygon && validPolygonPts.length >= 3) {
+      for (let i = 0; i < validPolygonPts.length; i++) {
+        const p1 = validPolygonPts[i];
+        const p2 = validPolygonPts[(i + 1) % validPolygonPts.length];
         const x1 = parseFloat(p1.easting);
         const y1 = parseFloat(p1.northing);
         const x2 = parseFloat(p2.easting);
@@ -257,7 +259,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
       area: area > 0 ? area : null,
       perimeter: perimeter > 0 ? perimeter : null
     };
-  }, [activePointsList]);
+  }, [activePointsList, selectedArea, areaGroups.groupList.length]);
 
   // Setting-Out Geometry Anomaly Detector
   const anomalies = useMemo(() => {
@@ -381,7 +383,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
     points.forEach((pt) => {
       if (isolateArea && selectedArea !== 'all') {
-        const ptCode = (pt.code || '').trim().toUpperCase();
+        const ptCode = getPointAreaCode(pt);
         if (ptCode !== selectedArea) return;
       }
       const scr = getScreenCoordinates(pt.easting, pt.northing, w, h);
@@ -400,7 +402,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
   // Active Point Context (Distance & Bearing to next and previous beacons)
   const activePointContext = useMemo(() => {
     if (!activePoint || !points || points.length === 0) return null;
-    const code = (activePoint.code || '').trim().toUpperCase();
+    const code = getPointAreaCode(activePoint);
     const grp = areaGroups.groups[code] || areaGroups.groupList[0];
     if (!grp || grp.points.length === 0) return null;
 
@@ -436,8 +438,10 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
   // Reset / Fit Camera View with Full Rotation Awareness
   const handleFitView = useCallback((targetArea = selectedArea) => {
-    setPan({ x: 0, y: 0 });
     if (targetArea === 'all' || !areaGroups.groups[targetArea]) {
+      const nextPan = { x: 0, y: 0 };
+      transformRef.current = { zoom: 1.0, pan: nextPan };
+      setPan(nextPan);
       setZoom(1.0);
     } else {
       const g = areaGroups.groups[targetArea];
@@ -450,44 +454,46 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
         const fitScale = Math.min(Math.max(Math.min(projSpanW / Math.max(grpProjW, 10), projSpanH / Math.max(grpProjH, 10)) * 0.85, 1.0), 12.0);
 
-        // Center on area centroid relative to global plot centroid
         const targetMidE = (g.minE + g.maxE) / 2;
         const targetMidN = (g.minN + g.maxN) / 2;
-        const deltaE = (targetMidE - stats.midE) * baseScale;
-        const deltaN = (targetMidN - stats.midN) * baseScale;
+        const nextPan = computeCenterPan(targetMidE, targetMidN, stats, baseScale, northRotation, fitScale);
 
-        const rx = -deltaE * Math.cos(-rotRad) - (-deltaN) * Math.sin(-rotRad);
-        const ry = -deltaE * Math.sin(-rotRad) + (-deltaN) * Math.cos(-rotRad);
-
-        setPan({ x: rx * fitScale, y: -ry * fitScale });
+        transformRef.current = { zoom: fitScale, pan: nextPan };
+        setPan(nextPan);
         setZoom(fitScale);
       } else {
+        const nextPan = { x: 0, y: 0 };
+        transformRef.current = { zoom: 1.5, pan: nextPan };
+        setPan(nextPan);
         setZoom(1.5);
       }
     }
   }, [selectedArea, areaGroups, stats, northRotation, projSpanW, projSpanH, baseScale]);
 
-  // Auto-fit camera view whenever points update, or a new file loads
+  // Reset viewer state and fit camera only when a new dataset is loaded
   useEffect(() => {
-    if (points && points.length > 0) {
-      handleFitView('all');
-    }
-  }, [points, handleFitView]);
+    setSelectedArea('all');
+    setIsolateArea(false);
+    setActivePoint(null);
+    setHoveredPoint(null);
+    setMeasurePoints([]);
+    setCursorWorldPos(null);
+    const resetPan = { x: 0, y: 0 };
+    transformRef.current = { zoom: 1.0, pan: resetPan };
+    setPan(resetPan);
+    setZoom(1.0);
+  }, [points]);
 
   // Center & Focus on Single Survey Point
   const handleCenterOnPoint = useCallback((pt, targetZoom = 4.5) => {
     if (!pt || !stats) return;
     const ptE = parseFloat(pt.easting);
     const ptN = parseFloat(pt.northing);
+    if (!Number.isFinite(ptE) || !Number.isFinite(ptN)) return;
 
-    const deltaE = (ptE - stats.midE) * baseScale;
-    const deltaN = (ptN - stats.midN) * baseScale;
-
-    const rotRad = (northRotation * Math.PI) / 180;
-    const rx = -deltaE * Math.cos(-rotRad) - (-deltaN) * Math.sin(-rotRad);
-    const ry = -deltaE * Math.sin(-rotRad) + (-deltaN) * Math.cos(-rotRad);
-
-    setPan({ x: rx * targetZoom, y: -ry * targetZoom });
+    const nextPan = computeCenterPan(ptE, ptN, stats, baseScale, northRotation, targetZoom);
+    transformRef.current = { zoom: targetZoom, pan: nextPan };
+    setPan(nextPan);
     setZoom(targetZoom);
   }, [stats, baseScale, northRotation]);
 
@@ -578,13 +584,14 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
   // --- Pointer Drag & Click Event Handlers ---
   const handlePointerDown = (e) => {
+    if (pinchRef.current) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     pointerStateRef.current = {
       isDown: true,
       startX: e.clientX,
       startY: e.clientY,
-      initialPanX: pan.x,
-      initialPanY: pan.y,
+      initialPanX: transformRef.current.pan.x,
+      initialPanY: transformRef.current.pan.y,
       dragDist: 0,
       pointerId: e.pointerId
     };
@@ -599,6 +606,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
   };
 
   const handlePointerMove = (e) => {
+    if (pinchRef.current) return;
     const state = pointerStateRef.current;
     if (state.isDown) {
       const dx = e.clientX - state.startX;
@@ -699,12 +707,17 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
     return null;
   }, [measurePoints, cursorWorldPos]);
 
-  // Mobile Touch Pan & Pinch-to-Zoom
+  // Mobile Touch Pan & Pinch-to-Zoom (touchmove attached non-passively below)
   const handleTouchStart = (e) => {
     if (e.touches.length === 2) {
+      pointerStateRef.current.isDown = false;
+      setIsDragging(false);
+
       const t1 = e.touches[0];
       const t2 = e.touches[1];
       const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      if (dist <= 0) return;
+
       const canvas = canvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -721,24 +734,34 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
     }
   };
 
-  const handleTouchMove = (e) => {
-    if (e.touches.length === 2 && pinchRef.current) {
-      e.preventDefault();
-      const t1 = e.touches[0];
-      const t2 = e.touches[1];
-      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-      const scaleRatio = dist / pinchRef.current.startDist;
-      const nextZoom = Math.min(Math.max(pinchRef.current.startZoom * scaleRatio, 0.15), 50);
-      const factor = nextZoom / pinchRef.current.startZoom;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-      const nextPanX = (pinchRef.current.midX - viewportSize.width / 2) * (1 - factor) + pinchRef.current.initialPan.x * factor;
-      const nextPanY = (pinchRef.current.midY - viewportSize.height / 2) * (1 - factor) + pinchRef.current.initialPan.y * factor;
+    const onTouchMove = (e) => {
+      if (e.touches.length === 2 && pinchRef.current && pinchRef.current.startDist > 0) {
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        if (dist <= 0) return;
 
-      transformRef.current = { zoom: nextZoom, pan: { x: nextPanX, y: nextPanY } };
-      setZoom(nextZoom);
-      setPan({ x: nextPanX, y: nextPanY });
-    }
-  };
+        const scaleRatio = dist / pinchRef.current.startDist;
+        const nextZoom = Math.min(Math.max(pinchRef.current.startZoom * scaleRatio, 0.15), 50);
+        const factor = nextZoom / pinchRef.current.startZoom;
+
+        const nextPanX = (pinchRef.current.midX - viewportSize.width / 2) * (1 - factor) + pinchRef.current.initialPan.x * factor;
+        const nextPanY = (pinchRef.current.midY - viewportSize.height / 2) * (1 - factor) + pinchRef.current.initialPan.y * factor;
+
+        transformRef.current = { zoom: nextZoom, pan: { x: nextPanX, y: nextPanY } };
+        setZoom(nextZoom);
+        setPan({ x: nextPanX, y: nextPanY });
+      }
+    };
+
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => canvas.removeEventListener('touchmove', onTouchMove);
+  }, [viewportSize]);
 
   const handleTouchEnd = (e) => {
     if (e.touches.length < 2) {
@@ -752,8 +775,15 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
     if (!canvas || !stats || points.length === 0) return;
 
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
     const width = viewportSize.width;
     const height = viewportSize.height;
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // High-contrast CAD dark workspace
     ctx.fillStyle = '#080d1a';
@@ -824,15 +854,21 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
     // 3. Draw Survey Beacons & Pillars
     points.forEach((pt, index) => {
-      const ptCode = (pt.code || '').trim().toUpperCase();
+      const ptCode = getPointAreaCode(pt);
       const grp = areaGroups.groups[ptCode] || areaGroups.groupList[0] || { palette: AREA_PALETTES[0] };
       const isDimmed = selectedArea !== 'all' && ptCode !== selectedArea;
       if (isDimmed && isolateArea) return;
 
       const scr = getScreenCoordinates(pt.easting, pt.northing, width, height);
       const isDup = duplicateInfo.duplicateIndices.has(index);
-      const isHovered = hoveredPoint && (hoveredPoint.id === pt.id || (hoveredPoint.easting === pt.easting && hoveredPoint.northing === pt.northing));
-      const isActive = activePoint && (activePoint.id === pt.id || (activePoint.easting === pt.easting && activePoint.northing === pt.northing));
+      const isHovered = hoveredPoint && (
+        (hoveredPoint.id != null && hoveredPoint.id === pt.id) ||
+        (hoveredPoint.easting === pt.easting && hoveredPoint.northing === pt.northing)
+      );
+      const isActive = activePoint && (
+        (activePoint.id != null && activePoint.id === pt.id) ||
+        (activePoint.easting === pt.easting && activePoint.northing === pt.northing)
+      );
 
       // Outer Selection Reticle / Glow
       if (isActive) {
@@ -913,7 +949,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
         ctx.translate(scr.x, scr.y);
         ctx.rotate(rotRad); // Counter-rotate so text is always horizontal
 
-        ctx.font = `bold ${Math.max(10, 11 / zoom)}px system-ui, sans-serif`;
+        ctx.font = `bold ${11 / zoom}px system-ui, sans-serif`;
         const textWidth = ctx.measureText(labelText).width;
 
         // Label Background Pill
@@ -978,7 +1014,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
           ctx.rotate(rotRad);
 
           const tag = `${activeMeasurement.distance.toFixed(3)}m @ ${activeMeasurement.bearingFormatted}`;
-          ctx.font = `bold ${Math.max(10, 11 / zoom)}px monospace`;
+          ctx.font = `bold ${11 / zoom}px monospace`;
           const tagW = ctx.measureText(tag).width;
 
           ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
@@ -1057,15 +1093,7 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
     // 7. Dynamic Metric Scale Bar (Bottom-Left)
     const metersPerPixel = 1 / (baseScale * zoom);
-    const candidateDistances = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
-    let chosenDist = candidateDistances[0];
-    for (const d of candidateDistances) {
-      if (d / metersPerPixel >= 65) {
-        chosenDist = d;
-        break;
-      }
-    }
-    const barWidth = Math.min(Math.max(chosenDist / metersPerPixel, 40), 200);
+    const { distance: chosenDist, barWidth } = computeMetricScaleBar(metersPerPixel);
 
     const sbX = 18;
     const sbY = height - 42;
@@ -1094,7 +1122,8 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
     ctx.font = 'bold 9px monospace';
     ctx.fillStyle = '#f8fafc';
     ctx.textAlign = 'center';
-    ctx.fillText(`${chosenDist} m`, sbX + barWidth / 2, sbY + 11);
+    const distLabel = chosenDist >= 1000 ? `${chosenDist / 1000} km` : `${chosenDist} m`;
+    ctx.fillText(distLabel, sbX + barWidth / 2, sbY + 11);
     ctx.restore();
 
     // 8. Dimensional Extents Legend
@@ -1151,7 +1180,12 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
 
     expCtx.fillStyle = '#080d1a';
     expCtx.fillRect(0, 0, 1600, 1100);
-    expCtx.drawImage(canvas, 40, 130, 1520, 910);
+    const exportScale = Math.min(1520 / canvas.width, 910 / canvas.height);
+    const drawW = canvas.width * exportScale;
+    const drawH = canvas.height * exportScale;
+    const drawX = 40 + (1520 - drawW) / 2;
+    const drawY = 130 + (910 - drawH) / 2;
+    expCtx.drawImage(canvas, drawX, drawY, drawW, drawH);
 
     // Title Block
     expCtx.fillStyle = '#1e293b';
@@ -1206,8 +1240,10 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
     const a = document.createElement('a');
     a.href = url;
     a.download = `Estate_SettingOut_Points_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
     a.click();
-    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
   };
 
   // Export DXF CAD
@@ -1219,8 +1255,10 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
     const a = document.createElement('a');
     a.href = url;
     a.download = `Estate_SettingOut_Drawing_${new Date().toISOString().split('T')[0]}.dxf`;
+    document.body.appendChild(a);
     a.click();
-    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
   };
 
   if (!points || points.length === 0) {
@@ -1298,18 +1336,20 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
                   onClick={() => setShowHealthScan(!showHealthScan)}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer border ${
                     isAllGood
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                      ? 'bg-sky-500/15 text-sky-300 border-sky-500/30 hover:bg-sky-500/25'
                       : 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25'
                   }`}
-                  title={isAllGood ? 'No geometry warnings detected; coordinate system not verified' : 'Review geometry warnings'}
+                  title={isAllGood ? 'Review geometry spacing notes; coordinate system not verified' : 'Review geometry warnings'}
                 >
                   {isAllGood ? (
-                    <CheckCircle size={13} weight="fill" className="text-emerald-400" />
+                    <CheckCircle size={13} weight="fill" className="text-sky-400" />
                   ) : (
                     <Warning size={13} weight="fill" />
                   )}
                   <span>
-                    {isAllGood ? 'Coordinates Verified' : `${warningCount} Diagnostic Alert${warningCount > 1 ? 's' : ''}`}
+                    {isAllGood
+                      ? `${anomalies.length} Geometry Note${anomalies.length > 1 ? 's' : ''}`
+                      : `${warningCount} Diagnostic Alert${warningCount > 1 ? 's' : ''}`}
                   </span>
                 </button>
               );
@@ -1335,10 +1375,31 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
         {/* 2. TOOLBAR: North Orientation, Labels, Cadastral Ruler, Layers & Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/60">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {/* Preview rotation is independent of source coordinates. */}
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-950/80 border border-sky-600/50 text-sky-300 text-[11px] font-bold shadow-xs select-none">
-              <span>🧭 View rotation 270°</span>
-              <span className="text-[9px] font-mono font-normal text-sky-400/80 bg-sky-900/60 px-1.5 py-0.5 rounded">Display only</span>
+            {/* Preview rotation selector (display-only, independent of source coordinates) */}
+            <div className="inline-flex items-center rounded-lg bg-sky-950/80 p-0.5 border border-sky-600/50 text-[11px]">
+              <span className="px-2 text-sky-300 font-bold text-[10px]" title="Display rotation only; source coordinates unchanged">
+                🧭 North:
+              </span>
+              {[
+                { deg: 0, label: '0° ↑' },
+                { deg: 90, label: '90°' },
+                { deg: 180, label: '180°' },
+                { deg: 270, label: '270°' }
+              ].map((opt) => (
+                <button
+                  key={opt.deg}
+                  type="button"
+                  onClick={() => setNorthRotation(opt.deg)}
+                  className={`px-1.5 py-1 rounded font-semibold transition cursor-pointer ${
+                    northRotation === opt.deg
+                      ? 'bg-sky-600 text-white font-bold'
+                      : 'text-sky-300/80 hover:text-white'
+                  }`}
+                  title={`Display rotation ${opt.deg}° (Display only)`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
             {/* Cadastral Zoom Controls in Toolbar */}
@@ -1523,18 +1584,18 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
         const isAllGood = warningCount === 0;
         return (
           <div className={`p-3 bg-slate-950 rounded-xl border text-xs space-y-2 shrink-0 ${
-            isAllGood ? 'border-emerald-500/30' : 'border-amber-500/30'
+            isAllGood ? 'border-sky-500/30' : 'border-amber-500/30'
           }`}>
             <div className={`flex items-center justify-between font-bold ${
-              isAllGood ? 'text-emerald-300' : 'text-amber-300'
+              isAllGood ? 'text-sky-300' : 'text-amber-300'
             }`}>
               <span className="flex items-center gap-1.5">
                 {isAllGood ? (
-                  <CheckCircle size={15} weight="fill" className="text-emerald-400" />
+                  <CheckCircle size={15} weight="fill" className="text-sky-400" />
                 ) : (
                   <Warning size={15} weight="fill" />
                 )}
-                {isAllGood ? 'Cadastral Verification: 100% Sound & Accurate' : 'Estate Geometry & Setting-Out Diagnostic'}
+                {isAllGood ? 'Geometry Notes (Coordinate System Unverified)' : 'Estate Geometry & Setting-Out Diagnostic'}
               </span>
               <button
                 type="button"
@@ -1580,7 +1641,6 @@ const ShapePlotViewer = ({ points, title = 'Survey Point Geometry' }) => {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
           onDoubleClick={() => handleFitView('all')}

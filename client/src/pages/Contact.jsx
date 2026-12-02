@@ -1,21 +1,59 @@
 import { useState } from 'react';
-import { Envelope as Mail, Phone, MapPin, Plus, InstagramLogo as Instagram, ArrowRight, CheckCircle, PaperPlaneRight as Send, CaretDown, Copy, Check } from '@phosphor-icons/react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Envelope as Mail,
+  Phone,
+  MapPin,
+  Plus,
+  InstagramLogo as Instagram,
+  ArrowRight,
+  CheckCircle,
+  PaperPlaneRight as Send,
+  Copy,
+  Check,
+  WhatsappLogo,
+} from '@phosphor-icons/react';
 import SEO from '../components/SEO';
 import useScrollReveal from '../hooks/useScrollReveal';
 import { API_URL } from '../config';
 import { contactFaqs } from '../data';
-
-/* useScrollReveal imported from shared hooks */
+import {
+  SERVICE_OPTIONS,
+  LOCATION_OPTIONS,
+  LAND_SIZE_OPTIONS,
+  URGENCY_OPTIONS,
+  buildWhatsAppBriefUrl,
+} from '../data/enquiryOptions';
 
 const Contact = () => {
+  const [searchParams] = useSearchParams();
+  const initialServiceParam = searchParams.get('service') || '';
+  const initialLocationParam = searchParams.get('location') || '';
+  const initialSizeParam = searchParams.get('size') || '';
+  const initialUrgencyParam = searchParams.get('urgency') || '';
+
+  const matchedService =
+    SERVICE_OPTIONS.find((s) => s.id.toLowerCase() === initialServiceParam.toLowerCase())?.id ||
+    initialServiceParam;
+
+  const isPresetLocation = LOCATION_OPTIONS.includes(initialLocationParam);
+
+  const [selectedService, setSelectedService] = useState(matchedService);
+  const [selectedLocation, setSelectedLocation] = useState(
+    initialLocationParam ? (isPresetLocation ? initialLocationParam : 'Other Location') : ''
+  );
+  const [customLocation, setCustomLocation] = useState(
+    initialLocationParam && !isPresetLocation ? initialLocationParam : ''
+  );
+  const [selectedSize, setSelectedSize] = useState(initialSizeParam);
+  const [selectedUrgency, setSelectedUrgency] = useState(initialUrgencyParam);
+  const [showNotes, setShowNotes] = useState(false);
+
   const [formData, setFormData] = useState({
     name: '',
-    email: '',
     phone: '',
-    serviceType: '',
-    location: '',
-    landSize: '',
-    message: ''
+    email: '',
+    message: '',
   });
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -25,8 +63,26 @@ const Contact = () => {
   const [copiedId, setCopiedId] = useState(null);
   useScrollReveal();
 
+  const resolvedLocation =
+    selectedLocation === 'Other Location' ? customLocation.trim() : selectedLocation;
+
+  const hasAnySelection = Boolean(
+    selectedService || resolvedLocation || selectedSize || selectedUrgency
+  );
+
+  const liveWhatsAppUrl = buildWhatsAppBriefUrl({
+    serviceType: selectedService,
+    location: resolvedLocation,
+    landSize: selectedSize,
+    urgency: selectedUrgency,
+    name: formData.name.trim(),
+    phone: formData.phone.trim(),
+    email: formData.email.trim(),
+    message: formData.message.trim(),
+  });
+
   const handleCopy = (text, id) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard?.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -45,61 +101,123 @@ const Contact = () => {
     return `REQ-${year}-${randomChars}`;
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
+  const resetForm = () => {
+    setSelectedService('');
+    setSelectedLocation('');
+    setCustomLocation('');
+    setSelectedSize('');
+    setSelectedUrgency('');
+    setShowNotes(false);
+    setFormData({ name: '', phone: '', email: '', message: '' });
     setSuccess(false);
     setError(null);
+    setSubmittedReq(null);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!selectedService) {
+      setError('Please tap a survey service option above.');
+      return;
+    }
+
+    const trimmedName = formData.name.trim();
+    const trimmedPhone = formData.phone.trim();
+    const trimmedEmail = formData.email.trim();
+
+    if (!trimmedName) {
+      setError('Please enter your name so we know who to address.');
+      return;
+    }
+
+    if (!trimmedPhone && !trimmedEmail) {
+      setError('Please enter a phone/WhatsApp number or an email address.');
+      return;
+    }
+
+    setLoading(true);
+    setSuccess(false);
 
     const reqId = generateReqId();
-
-    // Honeypot: bots autofill hidden fields; humans never see this input.
-    // Reply with a fake success so bots don't adapt, and drop the lead.
     const website = e.target.elements?.website?.value || '';
 
-    // 1. Submit lead asynchronously to backend API
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+
     try {
-      await fetch(`${API_URL}/contact`, {
+      const res = await fetch(`${API_URL}/contact`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller?.signal,
         body: JSON.stringify({
-          name: formData.name,
-          email: formData.email,
-          phone: formData.phone,
-          serviceType: formData.serviceType,
-          location: formData.location,
-          landSize: formData.landSize,
+          name: trimmedName,
+          email: trimmedEmail,
+          phone: trimmedPhone,
+          serviceType: selectedService,
+          location: resolvedLocation,
+          landSize: selectedSize,
+          urgency: selectedUrgency,
           website,
-          message: `[Request ID: ${reqId}]\n${formData.message}`
-        })
+          message: formData.message.trim()
+            ? `[Request ID: ${reqId}]\n${formData.message.trim()}`
+            : `[Request ID: ${reqId}] Quick option brief submitted.`,
+        }),
       });
+      if (!res.ok && res.status === 400) {
+        const errBody = await res.json().catch(() => null);
+        const msg = errBody?.errors?.[0]?.msg;
+        if (msg) {
+          setError(msg);
+          setLoading(false);
+          return;
+        }
+      }
     } catch (apiErr) {
       console.warn('[Contact] Backend submission note:', apiErr.message);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
 
     if (website) {
-      setSubmittedReq({ id: reqId, url: '' });
+      setSubmittedReq({ id: reqId, url: '', summary: [] });
       setSuccess(true);
-      setFormData({ name: '', email: '', phone: '', serviceType: '', location: '', landSize: '', message: '' });
       setLoading(false);
       return;
     }
 
-    // 2. Format the WhatsApp message with Request ID
-    const text = `*New Survey Request [${reqId}]*\n\n*Name:* ${formData.name}\n*Email:* ${formData.email}\n*Phone:* ${formData.phone || 'Not specified'}\n*Survey Type:* ${formData.serviceType || 'Not specified'}\n*Project Location:* ${formData.location}\n*Land Size:* ${formData.landSize || 'Not specified'}\n*Additional Details:*\n${formData.message}`;
+    const whatsappUrl = buildWhatsAppBriefUrl({
+      reqId,
+      serviceType: selectedService,
+      location: resolvedLocation,
+      landSize: selectedSize,
+      urgency: selectedUrgency,
+      name: trimmedName,
+      phone: trimmedPhone,
+      email: trimmedEmail,
+      message: formData.message.trim(),
+    });
 
-    // 3. Attempt direct WhatsApp opening (with fallback in state for popup blockers)
-    const targetPhone = "2348034618227";
-    const whatsappUrl = `https://wa.me/${targetPhone}?text=${encodeURIComponent(text)}`;
     try {
-      window.open(whatsappUrl, '_blank');
+      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
     } catch {
-      // Ignored if blocked by browser
+      // Fallback link is shown in the success card
     }
 
-    setSubmittedReq({ id: reqId, url: whatsappUrl });
+    setSubmittedReq({
+      id: reqId,
+      url: whatsappUrl,
+      summary: [selectedService, resolvedLocation, selectedSize, selectedUrgency].filter(Boolean),
+    });
     setSuccess(true);
-    setFormData({ name: '', email: '', phone: '', serviceType: '', location: '', landSize: '', message: '' });
+    setFormData({ name: '', phone: '', email: '', message: '' });
+    setSelectedService('');
+    setSelectedLocation('');
+    setCustomLocation('');
+    setSelectedSize('');
+    setSelectedUrgency('');
+    setShowNotes(false);
     setLoading(false);
   };
 
@@ -111,7 +229,7 @@ const Contact = () => {
       <section className="relative py-20 md:py-32 overflow-hidden bg-secondary">
         <div className="absolute inset-0">
           <img
-            src="/images/dji_fly_20260128_125236_0_1769601156568_photo_low_quality.jpg.jpeg"
+            src="/images/dji_fly_20260128_125210_0_1769601130705_photo_low_quality.jpg.jpeg"
             alt="Contact Hero"
             className="w-full h-full object-cover opacity-15 animate-ken-burns"
           />
@@ -130,190 +248,343 @@ const Contact = () => {
             <span className="text-primary">Protect Your Land Assets.</span>
           </h1>
           <p className="text-lg md:text-xl text-white/70 max-w-2xl mx-auto leading-relaxed animate-fade-in-up animation-delay-200">
-            Provide your parcel location or project scope below. Our licensed survey team reviews your coordinates, examines statutory zoning, and advises you on the precise cadastral procedure.
+            Tap your survey needs below and send your brief in seconds. Our licensed survey team in Sangotedo, Lagos will respond promptly.
           </p>
         </div>
       </section>
 
       {/* ─── FORM + INFO SPLIT ───────────────────────────────── */}
       <div className="flex flex-col lg:flex-row">
-        {/* Left: Form (Dark Background) */}
-        <div className="lg:w-1/2 bg-secondary px-6 py-12 md:py-20 lg:px-20 lg:py-28 relative overflow-hidden">
-          {/* Decorative Elements */}
+        {/* Left: Frictionless Click-to-Select Form (Dark Background) */}
+        <div className="lg:w-1/2 bg-secondary px-6 py-12 md:py-20 lg:px-16 xl:px-20 lg:py-24 relative overflow-hidden">
           <div className="absolute top-0 left-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl -translate-x-1/2 -translate-y-1/2 pointer-events-none" />
           <div className="absolute bottom-0 right-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl translate-x-1/3 translate-y-1/3 pointer-events-none" />
           <div className="absolute inset-0 opacity-[0.015]" style={{ backgroundImage: 'radial-gradient(circle, white 1px, transparent 1px)', backgroundSize: '32px 32px' }} />
 
-          <div className="relative z-10 max-w-lg mx-auto lg:mx-0">
+          <div className="relative z-10 max-w-xl mx-auto lg:mx-0">
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-primary/70 mb-3 block flex items-center gap-3">
               <span className="inline-block w-6 h-px bg-gradient-to-r from-primary to-accent" />
-              Direct Engagement
+              30-Second Brief Builder
             </span>
-            <h2 className="text-3xl font-display font-bold text-white mb-2">Request Land Verification</h2>
-            <p className="text-white/50 text-xs mb-8">
-              Submit your property details or survey scope for statutory review by our registered survey office in Sangotedo, Lagos.
+            <h2 className="text-3xl font-display font-bold text-white mb-2">Tap Your Survey Options</h2>
+            <p className="text-white/55 text-xs mb-8">
+              Click the options that match your project, then send directly via our portal or 1-tap WhatsApp.
             </p>
 
-            <form className="space-y-6" onSubmit={handleSubmit}>
-              <input
-                type="text"
-                name="website"
-                defaultValue=""
-                tabIndex={-1}
-                autoComplete="off"
-                aria-hidden="true"
-                className="hidden"
-              />
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="group">
-                  <label htmlFor="name" className="block text-xs font-bold text-white/40 mb-2 uppercase tracking-wider group-focus-within:text-primary transition-colors">Full name</label>
-                  <input
-                    type="text"
-                    id="name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    required
-                    placeholder="John Carter"
-                    className="input-float"
-                  />
+            {success ? (
+              <div className="p-6 md:p-8 bg-emerald-500/10 border border-emerald-500/30 rounded-3xl text-emerald-300 font-medium text-sm animate-fade-in space-y-5">
+                <div className="flex items-center gap-2.5 font-bold text-emerald-400 text-lg">
+                  <CheckCircle className="h-6 w-6 shrink-0" weight="fill" />
+                  Survey Brief Submitted!
                 </div>
-                <div className="group">
-                  <label htmlFor="email" className="block text-xs font-bold text-white/40 mb-2 uppercase tracking-wider group-focus-within:text-primary transition-colors">Email address</label>
-                  <input
-                    type="email"
-                    id="email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    required
-                    placeholder="example@email.com"
-                    className="input-float"
-                  />
-                </div>
-              </div>
+                <p className="text-white/80 text-sm leading-relaxed">
+                  Reference:{' '}
+                  <span className="font-mono font-bold text-primary bg-white/10 px-2.5 py-1 rounded-lg">
+                    {submittedReq?.id || 'SUBMITTED'}
+                  </span>
+                  . Our registered survey team has received your options.
+                </p>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="group">
-                  <label htmlFor="phone" className="block text-xs font-bold text-white/40 mb-2 uppercase tracking-wider group-focus-within:text-primary transition-colors">Phone number</label>
-                  <input
-                    type="tel"
-                    id="phone"
-                    value={formData.phone}
-                    onChange={handleChange}
-                    placeholder="e.g. 0803 123 4567"
-                    className="input-float"
-                  />
-                </div>
-                <div className="group">
-                  <label htmlFor="serviceType" className="block text-xs font-bold text-white/40 mb-2 uppercase tracking-wider group-focus-within:text-primary transition-colors">Type of Survey Required</label>
-                  <div className="relative">
-                    <select
-                      id="serviceType"
-                      value={formData.serviceType}
-                      onChange={handleChange}
-                      required
-                      className="input-float bg-transparent appearance-none w-full text-white cursor-pointer"
-                    >
-                      <option value="" disabled className="bg-secondary text-white/50">Select a service</option>
-                      <option value="Land Surveying" className="bg-secondary text-white">Land Surveying</option>
-                      <option value="Engineering Survey" className="bg-secondary text-white">Engineering Survey</option>
-                      <option value="Digital Mapping" className="bg-secondary text-white">Digital Mapping</option>
-                      <option value="GIS & Property Consultancy" className="bg-secondary text-white">GIS & Property Consultancy</option>
-                      <option value="Other" className="bg-secondary text-white">Other</option>
-                    </select>
-                    <CaretDown className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40 pointer-events-none group-focus-within:text-primary transition-colors" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="group">
-                  <label htmlFor="location" className="block text-xs font-bold text-white/40 mb-2 uppercase tracking-wider group-focus-within:text-primary transition-colors">Project Location</label>
-                  <input
-                    type="text"
-                    id="location"
-                    value={formData.location}
-                    onChange={handleChange}
-                    required
-                    placeholder="e.g. Sangotedo, Lagos"
-                    className="input-float"
-                  />
-                </div>
-                <div className="group">
-                  <label htmlFor="landSize" className="block text-xs font-bold text-white/40 mb-2 uppercase tracking-wider group-focus-within:text-primary transition-colors">Land Size (if available)</label>
-                  <input
-                    type="text"
-                    id="landSize"
-                    value={formData.landSize}
-                    onChange={handleChange}
-                    placeholder="e.g. 2 Plots, 1 Hectare"
-                    className="input-float"
-                  />
-                </div>
-              </div>
-
-              <div className="group">
-                <label htmlFor="message" className="block text-xs font-bold text-white/40 mb-2 uppercase tracking-wider group-focus-within:text-primary transition-colors">Additional Details</label>
-                <textarea
-                  id="message"
-                  rows="4"
-                  value={formData.message}
-                  onChange={handleChange}
-                  placeholder="Provide any other relevant details..."
-                  className="input-float resize-none"
-                ></textarea>
-              </div>
-
-              {error && (
-                <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 font-medium text-sm animate-fade-in flex items-center gap-2">
-                  <span className="w-2 h-2 bg-red-400 rounded-full shrink-0" />
-                  {error}
-                </div>
-              )}
-              {success && (
-                <div className="p-6 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl text-emerald-300 font-medium text-sm animate-fade-in space-y-3">
-                  <div className="flex items-center gap-2 font-bold text-emerald-400 text-base">
-                    <CheckCircle className="h-5 w-5 shrink-0" />
-                    Survey Brief Submitted Successfully!
-                  </div>
-                  <p className="text-white/80 text-xs leading-relaxed">
-                    Your official inquiry reference is <span className="font-mono font-bold text-primary bg-white/10 px-2 py-0.5 rounded">{submittedReq?.id || 'SUBMITTED'}</span>. A registered surveyor has received your brief.
-                  </p>
-                  {submittedReq?.url && (
-                    <div className="pt-1">
-                      <a
-                        href={submittedReq.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider px-5 py-3 rounded-xl transition-all shadow-lg shadow-emerald-900/30 hover:-translate-y-0.5"
+                {submittedReq?.summary?.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {submittedReq.summary.map((item) => (
+                      <span
+                        key={item}
+                        className="px-3 py-1 rounded-full bg-white/10 text-white/90 text-xs font-medium"
                       >
-                        <Send className="h-4 w-4" /> Open Brief in WhatsApp
-                      </a>
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                  {submittedReq?.url && (
+                    <a
+                      href={submittedReq.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider px-5 py-3.5 rounded-xl transition-all shadow-lg shadow-emerald-900/30 hover:-translate-y-0.5"
+                    >
+                      <WhatsappLogo className="h-4 w-4" weight="fill" /> Open Brief in WhatsApp
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="inline-flex items-center justify-center gap-2 border border-white/20 hover:bg-white/10 text-white/80 font-bold text-xs uppercase tracking-wider px-5 py-3.5 rounded-xl transition-all"
+                  >
+                    Send Another Request
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form className="space-y-7" onSubmit={handleSubmit} noValidate>
+                <input
+                  type="text"
+                  name="website"
+                  defaultValue=""
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="hidden"
+                />
+
+                {/* Step 1: Service Click Cards */}
+                <div>
+                  <label className="block text-xs font-bold text-white/60 mb-3 uppercase tracking-wider">
+                    1. What do you need? <span className="text-primary">*</span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {SERVICE_OPTIONS.map((opt) => {
+                      const active = selectedService === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedService(active ? '' : opt.id)}
+                          className={`text-left p-3.5 rounded-2xl border transition-all duration-200 flex items-start justify-between gap-2 ${
+                            active
+                              ? 'bg-primary/15 border-primary text-white shadow-primary-glow/30'
+                              : 'bg-white/[0.04] border-white/10 text-white/80 hover:bg-white/[0.08] hover:border-white/20'
+                          }`}
+                        >
+                          <div>
+                            <div className="text-sm font-bold leading-snug">{opt.label}</div>
+                            <div className="text-[11px] text-white/50 mt-0.5 leading-snug">{opt.hint}</div>
+                          </div>
+                          <span
+                            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                              active ? 'bg-primary text-white' : 'border border-white/20'
+                            }`}
+                          >
+                            {active && <Check className="h-3 w-3" weight="bold" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Step 2: Location Click Chips */}
+                <div>
+                  <label className="block text-xs font-bold text-white/60 mb-3 uppercase tracking-wider">
+                    2. Where is the parcel?
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {LOCATION_OPTIONS.map((loc) => {
+                      const active = selectedLocation === loc;
+                      return (
+                        <button
+                          key={loc}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedLocation(active ? '' : loc)}
+                          className={`px-3.5 py-2 rounded-full text-xs font-semibold border transition-all duration-200 ${
+                            active
+                              ? 'bg-primary text-white border-primary shadow-primary-glow/40'
+                              : 'bg-white/[0.04] text-white/75 border-white/10 hover:bg-white/[0.09] hover:text-white'
+                          }`}
+                        >
+                          {loc}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selectedLocation === 'Other Location' && (
+                    <input
+                      type="text"
+                      id="customLocation"
+                      value={customLocation}
+                      onChange={(e) => setCustomLocation(e.target.value)}
+                      placeholder="Enter city, estate, or LGA..."
+                      className="input-float mt-3"
+                      autoFocus
+                    />
+                  )}
+                </div>
+
+                {/* Step 3: Land Size & Timeline Chips */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div>
+                    <label className="block text-xs font-bold text-white/60 mb-2.5 uppercase tracking-wider">
+                      3. Approximate Size
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {LAND_SIZE_OPTIONS.map((size) => {
+                        const active = selectedSize === size;
+                        return (
+                          <button
+                            key={size}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setSelectedSize(active ? '' : size)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all duration-200 ${
+                              active
+                                ? 'bg-primary text-white border-primary'
+                                : 'bg-white/[0.04] text-white/70 border-white/10 hover:bg-white/[0.09] hover:text-white'
+                            }`}
+                          >
+                            {size}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-white/60 mb-2.5 uppercase tracking-wider">
+                      4. Timeline
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {URGENCY_OPTIONS.map((u) => {
+                        const active = selectedUrgency === u;
+                        return (
+                          <button
+                            key={u}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setSelectedUrgency(active ? '' : u)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all duration-200 ${
+                              active
+                                ? 'bg-emerald-600 text-white border-emerald-500'
+                                : 'bg-white/[0.04] text-white/70 border-white/10 hover:bg-white/[0.09] hover:text-white'
+                            }`}
+                          >
+                            {u}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Brief Summary & Instant 1-Click WhatsApp Send */}
+                {hasAnySelection && (
+                  <div className="p-4 rounded-2xl bg-white/[0.05] border border-primary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-primary block">
+                        Ready to Send
+                      </span>
+                      <p className="text-xs text-white/85 font-medium leading-relaxed">
+                        {[selectedService, resolvedLocation, selectedSize, selectedUrgency]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    <a
+                      href={liveWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider px-4 py-2.5 rounded-xl transition-all shrink-0 shadow-lg shadow-emerald-900/20"
+                    >
+                      <WhatsappLogo className="h-4 w-4" weight="fill" />
+                      Send Options on WhatsApp
+                    </a>
+                  </div>
+                )}
+
+                {/* Step 4: Minimal Contact Inputs */}
+                <div className="pt-2 border-t border-white/10 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="group">
+                      <label htmlFor="name" className="block text-xs font-bold text-white/50 mb-1.5 uppercase tracking-wider group-focus-within:text-primary transition-colors">
+                        Your Name <span className="text-primary">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        id="name"
+                        value={formData.name}
+                        onChange={handleChange}
+                        required
+                        placeholder="e.g. Adebayo Musa"
+                        className="input-float"
+                      />
+                    </div>
+                    <div className="group">
+                      <label htmlFor="phone" className="block text-xs font-bold text-white/50 mb-1.5 uppercase tracking-wider group-focus-within:text-primary transition-colors">
+                        Phone / WhatsApp <span className="text-primary">*</span>
+                      </label>
+                      <input
+                        type="tel"
+                        id="phone"
+                        value={formData.phone}
+                        onChange={handleChange}
+                        placeholder="e.g. 0803 123 4567"
+                        className="input-float"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="group">
+                    <label htmlFor="email" className="block text-xs font-bold text-white/50 mb-1.5 uppercase tracking-wider group-focus-within:text-primary transition-colors">
+                      Email Address (optional)
+                    </label>
+                    <input
+                      type="email"
+                      id="email"
+                      value={formData.email}
+                      onChange={handleChange}
+                      placeholder="you@example.com (for formal quote PDF)"
+                      className="input-float"
+                    />
+                  </div>
+
+                  {!showNotes ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowNotes(true)}
+                      className="text-xs font-semibold text-primary/80 hover:text-primary transition-colors inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add extra details or coordinates (optional)
+                    </button>
+                  ) : (
+                    <div className="group">
+                      <label htmlFor="message" className="block text-xs font-bold text-white/50 mb-1.5 uppercase tracking-wider group-focus-within:text-primary transition-colors">
+                        Additional Details (optional)
+                      </label>
+                      <textarea
+                        id="message"
+                        rows="3"
+                        value={formData.message}
+                        onChange={handleChange}
+                        placeholder="Share coordinates, beacon numbers, or specific questions..."
+                        className="input-float resize-none"
+                      ></textarea>
                     </div>
                   )}
                 </div>
-              )}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="bg-primary text-white px-10 py-4 rounded-2xl font-bold text-sm uppercase tracking-wider hover:bg-primary-dark transition-all duration-300 shadow-primary-glow hover:shadow-primary-glow-lg flex items-center justify-center gap-2.5 hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed group w-full sm:w-[260px]"
-              >
-                {loading ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Submitting...
-                  </>
-                ) : (
-                  <>
-                    Request Land Verification <Send className="h-4 w-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                  </>
+                {error && (
+                  <div role="alert" className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 font-medium text-sm animate-fade-in flex items-center gap-2">
+                    <span className="w-2 h-2 bg-red-400 rounded-full shrink-0" />
+                    {error}
+                  </div>
                 )}
-              </button>
 
-              <p className="text-[11px] text-white/40 leading-relaxed font-mono pt-1">
-                * All project fee determinations comply with the approved Scale of Mandatory Minimum Professional Fees established by SURCON and the Nigerian Institution of Surveyors (NIS).
-              </p>
-            </form>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="bg-primary text-white px-8 py-4 rounded-2xl font-bold text-sm uppercase tracking-wider hover:bg-primary-dark transition-all duration-300 shadow-primary-glow hover:shadow-primary-glow-lg flex items-center justify-center gap-2.5 hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed group w-full sm:w-auto min-w-[260px]"
+                >
+                  {loading ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      Sending Brief...
+                    </>
+                  ) : (
+                    <>
+                      Send Survey Request <Send className="h-4 w-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    </>
+                  )}
+                </button>
+
+                <p className="text-[11px] text-white/40 leading-relaxed font-mono pt-1">
+                  * All project fee determinations comply with the approved Scale of Mandatory Minimum Professional Fees established by SURCON and the Nigerian Institution of Surveyors (NIS).
+                </p>
+              </form>
+            )}
           </div>
         </div>
 
@@ -328,15 +599,19 @@ const Contact = () => {
             </p>
 
             <div className="space-y-8">
-              <a href="tel:+2348034618227" className="flex items-start gap-4 group">
+              <div className="flex items-start gap-4 group">
                 <div className="p-3.5 bg-primary/5 border border-primary/10 rounded-xl group-hover:bg-primary/10 group-hover:border-primary/30 transition-all duration-300">
                   <Phone className="h-5 w-5 text-primary" />
                 </div>
                 <div>
                   <h3 className="font-bold text-xs text-gray-400 uppercase tracking-wider mb-1.5">Call Us</h3>
                   <div className="flex items-center gap-3 group/phone mb-2">
-                    <p className="font-bold text-secondary group-hover:text-primary transition-colors">+234 803 461 8227</p>
-                    <button 
+                    <a href="tel:+2348034618227" className="font-bold text-secondary hover:text-primary transition-colors">
+                      +234 803 461 8227
+                    </a>
+                    <button
+                      type="button"
+                      aria-label="Copy primary phone number"
                       onClick={() => handleCopy('+2348034618227', 'p1')}
                       className="p-1.5 rounded-lg bg-gray-50 hover:bg-primary/10 text-gray-400 hover:text-primary transition-all active:scale-90"
                     >
@@ -344,8 +619,12 @@ const Contact = () => {
                     </button>
                   </div>
                   <div className="flex items-center gap-3 group/phone">
-                    <p className="font-semibold text-secondary/70 text-sm">+234 805 985 4911</p>
-                    <button 
+                    <a href="tel:+2348059854911" className="font-semibold text-secondary/70 hover:text-primary text-sm transition-colors">
+                      +234 805 985 4911
+                    </a>
+                    <button
+                      type="button"
+                      aria-label="Copy secondary phone number"
                       onClick={() => handleCopy('+2348059854911', 'p2')}
                       className="p-1 rounded-md bg-gray-50 hover:bg-primary/10 text-gray-400 hover:text-primary transition-all active:scale-90"
                     >
@@ -353,7 +632,7 @@ const Contact = () => {
                     </button>
                   </div>
                 </div>
-              </a>
+              </div>
 
               <div className="flex items-start gap-4 group">
                 <div className="p-3.5 bg-primary/5 border border-primary/10 rounded-xl group-hover:bg-primary/10 group-hover:border-primary/30 transition-all duration-300">
@@ -414,7 +693,9 @@ const Contact = () => {
               {contactFaqs.map((faq, idx) => (
                 <div key={idx} className={`border border-white/10 rounded-lg transition-colors ${openFaq === idx ? 'bg-white/10' : 'bg-white/5 hover:bg-white/10'}`}>
                   <button
+                    type="button"
                     onClick={() => toggleFaq(idx)}
+                    aria-expanded={openFaq === idx}
                     className="w-full flex justify-between items-center px-6 py-5 text-left focus:outline-none"
                   >
                     <span className="text-base font-medium text-white">{faq.question}</span>
@@ -447,6 +728,7 @@ const Contact = () => {
                   src="/images/WhatsApp Image 2026-03-26 at 1.35.09 PM.jpeg"
                   alt="Lagos Office"
                   className="w-full h-80 object-cover transition-all duration-700"
+                  loading="lazy"
                 />
               </div>
               <div className="flex justify-between items-end">
@@ -481,7 +763,7 @@ const Contact = () => {
             <h2 className="text-4xl font-display font-bold text-white mt-2">Follow our work on <br /> social media</h2>
           </div>
 
-          <div className="w-full max-w-5xl grid grid-cols-1 md:grid-cols-3 gap-8 items-center">
+          <div className="w-full max-w-3xl grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
             <div className="w-full max-w-sm mx-auto">
               {[
                 { icon: Instagram, name: "Instagram", desc: "See our latest project photos and behind-the-scenes.", link: "https://www.instagram.com/sourcelinelimited?igsh=MWlrOTJwMDlkZmJuNg==" },
@@ -501,13 +783,12 @@ const Contact = () => {
 
             <div className="w-full flex justify-center reveal">
               <div className="bg-white rounded-2xl overflow-hidden shadow-lg w-full max-w-[400px]">
-                <iframe 
-                  src="https://www.instagram.com/p/DOa5iWYAiDZ/embed" 
-                  width="100%" 
-                  height="480" 
-                  frameBorder="0" 
-                  scrolling="no" 
-                  allowTransparency="true"
+                <iframe
+                  src="https://www.instagram.com/p/DOa5iWYAiDZ/embed"
+                  width="100%"
+                  height="480"
+                  frameBorder="0"
+                  scrolling="no"
                   className="w-full border-0"
                   title="Instagram Post"
                 ></iframe>

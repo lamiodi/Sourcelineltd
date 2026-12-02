@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Ruler, MapTrifold as Map, Briefcase, FileText, Globe, Tree as Trees, Stack as Layers, ArrowRight, ShieldCheck, HardHat, MapPin, CheckCircle } from '@phosphor-icons/react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { API_URL } from '../config';
 import SEO from '../components/SEO';
 import useScrollReveal from '../hooks/useScrollReveal';
 import { services as servicesData } from '../data';
@@ -92,6 +91,8 @@ const Services = () => {
                               src={service.image}
                               alt={service.title}
                               className="w-full h-full object-cover"
+                              loading="lazy"
+                              decoding="async"
                             />
                           </div>
                         ) : (

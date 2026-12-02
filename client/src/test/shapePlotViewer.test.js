@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { formatSurveyBearing, calculateCadastralLine, AREA_PALETTES } from '../utils/cadastralSurveyUtils.js';
+import {
+  formatSurveyBearing,
+  calculateCadastralLine,
+  AREA_PALETTES,
+  getPointAreaCode,
+  computeCenterPan,
+  computeMetricScaleBar
+} from '../utils/cadastralSurveyUtils.js';
 
 describe('ShapePlotViewer - Cadastral Survey Calculations & Formats', () => {
   describe('formatSurveyBearing', () => {
@@ -192,6 +199,53 @@ describe('ShapePlotViewer - Cadastral Survey Calculations & Formats', () => {
 
       const zoomInExtreme = Math.min(50 * 1.5, maxLimit);
       expect(zoomInExtreme).toBe(50);
+    });
+  });
+
+  describe('getPointAreaCode, computeCenterPan & computeMetricScaleBar', () => {
+    it('resolves explicit codes, ID prefixes, and numeric IDs to DEFAULT', () => {
+      expect(getPointAreaCode({ id: 'P1', code: 'road ' })).toBe('ROAD');
+      expect(getPointAreaCode({ id: 'Road3', code: '' })).toBe('ROAD');
+      expect(getPointAreaCode({ id: '1', code: '' })).toBe('DEFAULT');
+    });
+
+    it('computeCenterPan places target point at exact viewport center across all 4 rotations', () => {
+      const w = 800;
+      const h = 600;
+      const stats = { midE: 547500, midN: 762500 };
+      const baseScale = 2.0;
+      const targetE = 547610;
+      const targetN = 762420;
+      const targetZoom = 4.5;
+
+      for (const rotDeg of [0, 90, 180, 270]) {
+        const pan = computeCenterPan(targetE, targetN, stats, baseScale, rotDeg, targetZoom);
+        // Forward canvas transform:
+        // translate(w/2 + pan.x, h/2 + pan.y) -> rotate(-rotRad) -> scale(zoom, zoom) -> translate(-w/2, -h/2)
+        const sx = w / 2 + (targetE - stats.midE) * baseScale;
+        const sy = h / 2 - (targetN - stats.midN) * baseScale;
+        const dx = (sx - w / 2) * targetZoom;
+        const dy = (sy - h / 2) * targetZoom;
+        const rad = -(rotDeg * Math.PI) / 180;
+        const canvasX = w / 2 + pan.x + dx * Math.cos(rad) - dy * Math.sin(rad);
+        const canvasY = h / 2 + pan.y + dx * Math.sin(rad) + dy * Math.cos(rad);
+        expect(canvasX).toBeCloseTo(w / 2, 6);
+        expect(canvasY).toBeCloseTo(h / 2, 6);
+      }
+    });
+
+    it('computeMetricScaleBar handles tiny, medium, and large (>5 km) spans cleanly', () => {
+      const tiny = computeMetricScaleBar(0.001);
+      expect(tiny.distance).toBeGreaterThanOrEqual(0.05);
+      expect(tiny.barWidth).toBeGreaterThanOrEqual(65);
+
+      const med = computeMetricScaleBar(0.5);
+      expect(med.distance).toBe(50);
+      expect(med.barWidth).toBeCloseTo(100, 3);
+
+      const huge = computeMetricScaleBar(500); // >5 km per 65px
+      expect(huge.distance).toBe(50000);
+      expect(huge.barWidth).toBeCloseTo(100, 3);
     });
   });
 });
