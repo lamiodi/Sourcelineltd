@@ -120,10 +120,13 @@ const ProjectDetail = () => {
         );
     }
 
-    const projectImage = project.image || '/images/project-placeholder.png';
+    const projectImage =
+        project.image ||
+        (Array.isArray(project.gallery) && project.gallery.length > 0 ? project.gallery[0] : '') ||
+        '/images/project-placeholder.png';
 
-    // Build gallery: only show multiple slides when genuine gallery images exist
-    const galleryImages = project.gallery && project.gallery.length > 0
+    // Build gallery: use exact ranked gallery order when multiple images exist
+    const galleryImages = Array.isArray(project.gallery) && project.gallery.length > 0
         ? project.gallery
         : [projectImage];
     const hasMultipleGalleryImages = galleryImages.length > 1;
@@ -262,14 +265,17 @@ const ProjectDetail = () => {
                             <div className="bg-gray-50 rounded-2xl border border-gray-100 p-8 mb-8">
                                 <h3 className="text-lg font-display font-bold text-secondary mb-5">Services Delivered</h3>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    {(project.services || [
-                                        'Boundary Survey & Demarcation',
-                                        'Topographic Mapping',
-                                        'Beacon Placement & Verification',
-                                        'Estate Layout & Setting Out',
-                                        'Survey Plan Production',
-                                        'Coordinate Charting',
-                                    ]).map((item, i) => (
+                                    {(Array.isArray(project.services) && project.services.length > 0
+                                        ? project.services
+                                        : [
+                                            'Boundary Survey & Demarcation',
+                                            'Topographic Mapping',
+                                            'Beacon Placement & Verification',
+                                            'Estate Layout & Setting Out',
+                                            'Survey Plan Production',
+                                            'Coordinate Charting',
+                                        ]
+                                    ).map((item, i) => (
                                         <div key={i} className="flex items-center gap-3 group">
                                             <div className="w-5 h-5 bg-primary/10 rounded-full flex items-center justify-center shrink-0 group-hover:bg-primary transition-colors duration-300">
                                                 <CheckCircle className="h-3 w-3 text-primary group-hover:text-white transition-colors" />

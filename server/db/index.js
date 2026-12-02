@@ -93,6 +93,13 @@ const ensureSchema = async () => {
         is_active BOOLEAN DEFAULT TRUE
       );
 
+      ALTER TABLE projects
+        ADD COLUMN IF NOT EXISTS display_order INTEGER DEFAULT 0;
+      ALTER TABLE projects
+        ADD COLUMN IF NOT EXISTS gallery TEXT[];
+      ALTER TABLE projects
+        ADD COLUMN IF NOT EXISTS services TEXT[];
+
       ALTER TABLE contacts
         ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending';
 

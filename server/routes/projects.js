@@ -36,6 +36,9 @@ const DATA_URI_MAX_BYTES = 2 * 1024 * 1024; // 2MB
 const CACHE_TTL_MS = 60 * 1000;
 const projectsCache = new Map();
 
+const ORDER_BY_RANK =
+  'ORDER BY CASE WHEN display_order IS NOT NULL AND display_order > 0 THEN 0 ELSE 1 END ASC, display_order ASC, id ASC';
+
 function getCached(key) {
   const entry = projectsCache.get(key);
   if (!entry) return null;
@@ -52,6 +55,52 @@ function setCached(key, data) {
 
 function invalidateProjectsCache() {
   projectsCache.clear();
+}
+
+function parseStringArray(value) {
+  if (value === undefined || value === null) return [];
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item || '').trim()).filter(Boolean);
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => String(item || '').trim()).filter(Boolean);
+        }
+      } catch {
+        // Fall through to delimiter split
+      }
+    }
+    return trimmed
+      .split(/[\n,]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function parseDisplayOrder(value, fallback = 0) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const num = Number.parseInt(value, 10);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  return num;
+}
+
+function dedupeStrings(arr) {
+  const seen = new Set();
+  const out = [];
+  for (const item of arr) {
+    const val = String(item || '').trim();
+    if (val && !seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+  }
+  return out;
 }
 
 const sanitizedFileStem = (originalname) => {
@@ -122,16 +171,16 @@ router.get('/', async (req, res) => {
   const cacheKey = isSummary ? 'list:summary' : 'list:full';
 
   try {
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    res.set('Cache-Control', 'no-cache');
     const cached = getCached(cacheKey);
     if (cached) {
       return res.json(cached);
     }
 
     const columns = isSummary
-      ? 'id, title, category, location, image, description, created_at'
+      ? 'id, title, category, location, image, description, display_order, gallery, created_at'
       : '*';
-    const result = await db.query(`SELECT ${columns} FROM projects ORDER BY id ASC`);
+    const result = await db.query(`SELECT ${columns} FROM projects ${ORDER_BY_RANK}`);
     setCached(cacheKey, result.rows);
     res.json(result.rows);
   } catch (err) {
@@ -139,22 +188,142 @@ router.get('/', async (req, res) => {
   }
 });
 
+// POST upload a single project image and return its resolved URL (Protected)
+router.post('/upload-image', verifyToken, upload.single('imageFile'), async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ message: 'No image file provided' });
+  }
+
+  try {
+    const url = await resolveUploadedImage(req.file);
+    res.status(201).json({ url });
+  } catch (err) {
+    res.status(err.status || 500).json({ message: err.message });
+  }
+});
+
+// PUT reorder projects (Protected)
+router.put('/reorder', verifyToken, async (req, res) => {
+  const { orderedIds, rankings } = req.body || {};
+
+  let updates = [];
+  if (Array.isArray(orderedIds) && orderedIds.length > 0) {
+    updates = orderedIds.map((id, idx) => ({ id, display_order: idx + 1 }));
+  } else if (Array.isArray(rankings) && rankings.length > 0) {
+    updates = rankings
+      .filter((r) => r && r.id !== undefined && r.id !== null)
+      .map((r, idx) => ({
+        id: r.id,
+        display_order: parseDisplayOrder(r.display_order, idx + 1),
+      }));
+  }
+
+  if (updates.length === 0) {
+    return res.status(400).json({ message: 'orderedIds or rankings array is required' });
+  }
+
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const item of updates) {
+      await client.query(
+        'UPDATE projects SET display_order = $1, updated_at = NOW() WHERE id = $2',
+        [item.display_order, item.id]
+      );
+    }
+    await client.query('COMMIT');
+    invalidateProjectsCache();
+    const result = await db.query(`SELECT * FROM projects ${ORDER_BY_RANK}`);
+    res.json(result.rows);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ message: err.message });
+  } finally {
+    client.release();
+  }
+});
+
+// POST sync default website projects into DB if missing (Protected)
+router.post('/sync-defaults', verifyToken, async (req, res) => {
+  const defaults = Array.isArray(req.body?.projects) ? req.body.projects : [];
+  if (defaults.length === 0) {
+    return res.status(400).json({ message: 'projects array is required' });
+  }
+
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existingRes = await client.query(
+      'SELECT LOWER(title) AS lower_title, display_order FROM projects'
+    );
+    const existingTitles = new Set(existingRes.rows.map((r) => r.lower_title));
+    let nextRank = existingRes.rows.reduce(
+      (max, r) => Math.max(max, Number(r.display_order) || 0),
+      0
+    );
+
+    let insertedCount = 0;
+    for (const proj of defaults) {
+      const title = String(proj?.title || '').trim();
+      if (!title || existingTitles.has(title.toLowerCase())) continue;
+
+      nextRank += 1;
+      const gallery = dedupeStrings(
+        Array.isArray(proj.gallery) && proj.gallery.length > 0
+          ? proj.gallery
+          : proj.image
+            ? [proj.image]
+            : []
+      );
+      const cover = proj.image || gallery[0] || '';
+      const services = parseStringArray(proj.services);
+
+      await client.query(
+        'INSERT INTO projects (title, category, location, image, description, details, gallery, services, display_order) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [
+          title,
+          proj.category || 'Residential',
+          proj.location || '',
+          cover,
+          proj.description || '',
+          proj.details || proj.description || '',
+          gallery.length > 0 ? gallery : null,
+          services.length > 0 ? services : null,
+          nextRank,
+        ]
+      );
+      existingTitles.add(title.toLowerCase());
+      insertedCount += 1;
+    }
+
+    await client.query('COMMIT');
+    invalidateProjectsCache();
+    const allRes = await db.query(`SELECT * FROM projects ${ORDER_BY_RANK}`);
+    res.json({ insertedCount, projects: allRes.rows });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ message: err.message });
+  } finally {
+    client.release();
+  }
+});
+
 // GET single project (Public)
 router.get('/:id', async (req, res) => {
   const cacheKey = `detail:${req.params.id}`;
   try {
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    res.set('Cache-Control', 'no-cache');
     const cached = getCached(cacheKey);
     if (cached) {
       return res.json(cached);
     }
 
     const result = await db.query('SELECT * FROM projects WHERE id = $1', [req.params.id]);
-    
+
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'Project not found' });
     }
-    
+
     setCached(cacheKey, result.rows[0]);
     res.json(result.rows[0]);
   } catch (err) {
@@ -166,17 +335,53 @@ router.get('/:id', async (req, res) => {
 router.post('/', verifyToken, upload.single('imageFile'), async (req, res) => {
   const { title, category, location, description, details } = req.body;
 
-  let image;
-  try {
-    image = await resolveUploadedImage(req.file, req.body.image);
-  } catch (err) {
-    return res.status(err.status || 500).json({ message: err.message });
+  let uploadedUrl = '';
+  if (req.file) {
+    try {
+      uploadedUrl = await resolveUploadedImage(req.file);
+    } catch (err) {
+      return res.status(err.status || 500).json({ message: err.message });
+    }
+  }
+
+  let gallery = dedupeStrings(parseStringArray(req.body.gallery));
+  let image = '';
+  if (uploadedUrl) {
+    image = uploadedUrl;
+    gallery = dedupeStrings([uploadedUrl, ...gallery]);
+  } else {
+    image = req.body.image || gallery[0] || '';
+    if (image && gallery.length === 0) {
+      gallery = [image];
+    }
+  }
+
+  const services = dedupeStrings(parseStringArray(req.body.services));
+
+  let displayOrder = parseDisplayOrder(req.body.display_order, 0);
+  if (displayOrder <= 0) {
+    try {
+      const maxRes = await db.query('SELECT COALESCE(MAX(display_order), 0) AS max_order FROM projects');
+      displayOrder = Number(maxRes.rows[0]?.max_order || 0) + 1;
+    } catch {
+      displayOrder = 1;
+    }
   }
 
   try {
     const result = await db.query(
-      'INSERT INTO projects (title, category, location, image, description, details) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
-      [title, category, location, image, description, details || description || '']
+      'INSERT INTO projects (title, category, location, image, description, details, gallery, services, display_order) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *',
+      [
+        title,
+        category,
+        location,
+        image,
+        description,
+        details || description || '',
+        gallery.length > 0 ? gallery : null,
+        services.length > 0 ? services : null,
+        displayOrder,
+      ]
     );
     invalidateProjectsCache();
     res.status(201).json(result.rows[0]);
@@ -195,17 +400,43 @@ router.put('/:id', verifyToken, upload.single('imageFile'), async (req, res) => 
       return res.status(404).json({ message: 'Project not found' });
     }
     const existing = existingRes.rows[0];
-    let image;
-    try {
-      image = req.file
-        ? await resolveUploadedImage(req.file, req.body.image)
-        : (req.body.image !== undefined && req.body.image !== '' ? req.body.image : existing.image);
-    } catch (err) {
-      return res.status(err.status || 500).json({ message: err.message });
+
+    let uploadedUrl = '';
+    if (req.file) {
+      try {
+        uploadedUrl = await resolveUploadedImage(req.file);
+      } catch (err) {
+        return res.status(err.status || 500).json({ message: err.message });
+      }
     }
 
+    let gallery = req.body.gallery !== undefined
+      ? dedupeStrings(parseStringArray(req.body.gallery))
+      : (Array.isArray(existing.gallery) ? existing.gallery : []);
+
+    let image;
+    if (uploadedUrl) {
+      image = uploadedUrl;
+      gallery = dedupeStrings([uploadedUrl, ...gallery]);
+    } else if (req.body.image !== undefined) {
+      image = req.body.image || gallery[0] || '';
+      if (image && req.body.gallery === undefined && gallery.length === 0) {
+        gallery = [image];
+      }
+    } else {
+      image = gallery[0] || existing.image || '';
+    }
+
+    const services = req.body.services !== undefined
+      ? dedupeStrings(parseStringArray(req.body.services))
+      : existing.services;
+
+    const displayOrder = req.body.display_order !== undefined
+      ? parseDisplayOrder(req.body.display_order, existing.display_order || 0)
+      : (existing.display_order || 0);
+
     const result = await db.query(
-      'UPDATE projects SET title = $1, category = $2, location = $3, image = $4, description = $5, details = $6, updated_at = NOW() WHERE id = $7 RETURNING *',
+      'UPDATE projects SET title = $1, category = $2, location = $3, image = $4, description = $5, details = $6, gallery = $7, services = $8, display_order = $9, updated_at = NOW() WHERE id = $10 RETURNING *',
       [
         title ?? existing.title,
         category ?? existing.category,
@@ -213,7 +444,10 @@ router.put('/:id', verifyToken, upload.single('imageFile'), async (req, res) => 
         image,
         description ?? existing.description,
         details !== undefined ? details : existing.details,
-        req.params.id
+        gallery.length > 0 ? gallery : null,
+        Array.isArray(services) && services.length > 0 ? services : null,
+        displayOrder,
+        req.params.id,
       ]
     );
 

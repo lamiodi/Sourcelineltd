@@ -6,7 +6,12 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import Contact from '../pages/Contact.jsx';
-import { getInitialProjects, getProjectCardImage } from '../utils/projectsCache.js';
+import {
+  getInitialProjects,
+  getProjectCardImage,
+  fetchProjectsCached,
+  clearProjectsCache,
+} from '../utils/projectsCache.js';
 
 describe('Frictionless Contact Form & Fast Projects Cache', () => {
   beforeEach(() => {
@@ -105,5 +110,30 @@ describe('Frictionless Contact Form & Fast Projects Cache', () => {
     // Admin-uploaded custom external URL is preserved as-is
     const customProject = { id: 999, image: 'https://cdn.example.com/custom.jpg' };
     expect(getProjectCardImage(customProject)).toBe('https://cdn.example.com/custom.jpg');
+
+    // Edited static project ID with a changed image URL does not use stale static thumbnail
+    const editedStaticId = { id: initial[0].id, image: 'https://cdn.example.com/edited-cover.jpg' };
+    expect(getProjectCardImage(editedStaticId)).toBe('https://cdn.example.com/edited-cover.jpg');
+  });
+
+  it('fetchProjectsCached revalidates fresh server data even when sessionStorage cache exists, and clearProjectsCache clears it', async () => {
+    const freshList = [{ id: 50, title: 'Updated Server Project', image: 'https://cdn.example.com/p50.jpg', display_order: 1 }];
+    window.sessionStorage.setItem(
+      'sl_projects_cache_v1',
+      JSON.stringify({ ts: Date.now(), data: [{ id: 1, title: 'Stale Cached Project' }] })
+    );
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => freshList,
+    });
+
+    const result = await fetchProjectsCached();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(freshList);
+
+    clearProjectsCache();
+    expect(window.sessionStorage.getItem('sl_projects_cache_v1')).toBeNull();
   });
 });

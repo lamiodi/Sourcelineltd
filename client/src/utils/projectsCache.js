@@ -7,22 +7,48 @@ const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const THUMBNAIL_BY_ID = new Map(
   staticProjectsData
     .filter((p) => p.image && p.image.startsWith('/images/') && p.image !== '/images/project-placeholder.png')
-    .map((p) => [String(p.id), { thumb: `/images/projects/thumb-${p.id}.jpg`, original: p.image }])
+    .map((p) => [
+      String(p.id),
+      { thumb: `/images/projects/thumb-${p.id}.jpg`, original: p.image, title: p.title },
+    ])
 );
 
 let inFlightPromise = null;
 
 /**
- * Returns the lightweight thumbnail path for a known static project image,
- * or falls back to the project's own image URL (e.g., admin-uploaded image).
+ * Clears the cached project list in sessionStorage so subsequent views immediately
+ * reflect admin edits, image updates, and ranking changes.
+ */
+export function clearProjectsCache() {
+  inFlightPromise = null;
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    window.sessionStorage.removeItem(CACHE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Returns the lightweight thumbnail path for an unedited static project image,
+ * or returns the project's edited/uploaded image URL directly.
  */
 export function getProjectCardImage(project) {
   if (!project) return '';
-  const entry = project.id !== undefined && project.id !== null ? THUMBNAIL_BY_ID.get(String(project.id)) : null;
-  if (entry && (!project.image || project.image === entry.original)) {
+  const rawImage =
+    project.image ||
+    (Array.isArray(project.gallery) && project.gallery.length > 0 ? project.gallery[0] : '') ||
+    '';
+
+  const entry =
+    project.id !== undefined && project.id !== null
+      ? THUMBNAIL_BY_ID.get(String(project.id))
+      : null;
+
+  if (entry && (rawImage === entry.original || (!rawImage && project.title === entry.title))) {
     return entry.thumb;
   }
-  return project.image || '';
+  return rawImage;
 }
 
 function readCachedProjects() {
@@ -62,15 +88,11 @@ export function getInitialProjectById(id) {
 }
 
 /**
- * Fetches summary projects from the backend with call deduplication and timeout protection.
- * Falls back silently to the synchronous project list on timeout or error.
+ * Always revalidates summary projects from the backend (stale-while-revalidate)
+ * with concurrent call deduplication and timeout protection, so admin edits,
+ * image updates, and ranking changes show up immediately.
  */
 export async function fetchProjectsCached({ force = false, timeoutMs = 6000 } = {}) {
-  if (!force) {
-    const cached = readCachedProjects();
-    if (cached) return cached;
-  }
-
   if (inFlightPromise && !force) {
     return inFlightPromise;
   }
@@ -82,6 +104,7 @@ export async function fetchProjectsCached({ force = false, timeoutMs = 6000 } = 
     try {
       const response = await fetch(`${API_URL}/projects?summary=1`, {
         signal: controller?.signal,
+        cache: 'no-store',
       });
       if (response.ok) {
         const data = await response.json();
