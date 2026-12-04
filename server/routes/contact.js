@@ -91,7 +91,7 @@ router.post(
     // 2. Send Emails via Resend if API key is present
     if (resend) {
       const sender = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
-      const adminEmail = process.env.BOSS_EMAIL || 'sourcelineltd@gmail.com';
+      const adminEmail = process.env.BOSS_EMAIL || 'fajimi.adebayo@sourcelineltd.com';
       const safeName = escapeHtml(name);
       const safeEmail = escapeHtml(email);
       const safePhone = escapeHtml(phone);

@@ -36,7 +36,7 @@ describe('Admin EmailCenter', () => {
           ok: true,
           status: 200,
           json: async () => ({
-            senderEmail: 'fajimi.adebayo@sourcelinelimited.com',
+            senderEmail: 'fajimi.adebayo@sourcelineltd.com',
             senderName: 'Fajimi Adebayo — Sourceline Limited',
             provider: 'Resend',
             configured: true
@@ -70,7 +70,7 @@ describe('Admin EmailCenter', () => {
             message: 'Email sent successfully!',
             data: {
               id: 're_test_999',
-              from: 'fajimi.adebayo@sourcelinelimited.com',
+              from: 'fajimi.adebayo@sourcelineltd.com',
               to: ['client@example.com'],
               cc: [],
               bcc: [],
@@ -85,7 +85,7 @@ describe('Admin EmailCenter', () => {
     });
   };
 
-  it('renders fajimi.adebayo@sourcelinelimited.com as locked sender and validates bad recipient email', async () => {
+  it('renders fajimi.adebayo@sourcelineltd.com as locked sender and validates bad recipient email', async () => {
     const fetchSpy = setupFetchMock();
     render(
       <MemoryRouter>
@@ -94,7 +94,7 @@ describe('Admin EmailCenter', () => {
     );
 
     const fromInput = await screen.findByLabelText(/From \(Sender\)/i);
-    expect(fromInput.value).toContain('fajimi.adebayo@sourcelinelimited.com');
+    expect(fromInput.value).toContain('fajimi.adebayo@sourcelineltd.com');
 
     fireEvent.change(screen.getByLabelText(/To \(comma-separated\)/i), {
       target: { value: 'invalid-email' }
@@ -106,7 +106,7 @@ describe('Admin EmailCenter', () => {
       target: { value: 'Message body' }
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Send Email as fajimi\.adebayo@sourcelinelimited\.com/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Send Email as fajimi\.adebayo@sourcelineltd\.com/i }));
 
     expect(screen.getByRole('alert')).toHaveTextContent(/Invalid email address\(es\): invalid-email/i);
     expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/email/send'))).toBe(false);
@@ -127,10 +127,10 @@ describe('Admin EmailCenter', () => {
       target: { value: 'client@example.com' }
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Send Email as fajimi\.adebayo@sourcelinelimited\.com/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Send Email as fajimi\.adebayo@sourcelineltd\.com/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent(/sent from fajimi\.adebayo@sourcelinelimited\.com to client@example\.com/i);
+      expect(screen.getByRole('status')).toHaveTextContent(/sent from fajimi\.adebayo@sourcelineltd\.com to client@example\.com/i);
     });
 
     const postCall = fetchSpy.mock.calls.find(([u, o]) => String(u).endsWith('/email/send') && o?.method === 'POST');
@@ -163,7 +163,7 @@ describe('Admin EmailCenter', () => {
       target: { value: 'Test Body' }
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Send Email as fajimi\.adebayo@sourcelinelimited\.com/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Send Email as fajimi\.adebayo@sourcelineltd\.com/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/Domain not verified/i);

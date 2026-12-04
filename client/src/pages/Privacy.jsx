@@ -149,7 +149,7 @@ const Privacy = () => {
                 <div className="mt-8 pt-8 border-t border-gray-100 flex flex-col md:flex-row gap-6">
                   <div>
                     <h4 className="font-bold text-secondary mb-1">Email</h4>
-                    <a href="mailto:sourcelineltd@gmail.com" className="text-primary font-medium hover:underline">sourcelineltd@gmail.com</a>
+                    <a href="mailto:fajimi.adebayo@sourcelineltd.com" className="text-primary font-medium hover:underline break-all">fajimi.adebayo@sourcelineltd.com</a>
                   </div>
                   <div>
                     <h4 className="font-bold text-secondary mb-1">Phone</h4>

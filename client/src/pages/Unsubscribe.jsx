@@ -23,7 +23,7 @@ const Unsubscribe = () => {
       const data = await res.json();
       setState({ status: 'done', message: data.message });
     } catch {
-      setState({ status: 'error', message: 'Something went wrong. Please try again later or email sourcelineltd@gmail.com.' });
+      setState({ status: 'error', message: 'Something went wrong. Please try again later or email fajimi.adebayo@sourcelineltd.com.' });
     }
   };
 

@@ -157,7 +157,7 @@ function App() {
                       Send Email
                       <ArrowRight className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
                     </h3>
-                    <p className="mt-1 text-xs text-gray-500">Compose and send official emails from fajimi.adebayo@sourcelinelimited.com.</p>
+                    <p className="mt-1 text-xs text-gray-500">Compose and send official emails from fajimi.adebayo@sourcelineltd.com.</p>
                   </Link>
                 </div>
               </div>

@@ -14,7 +14,7 @@ import {
 } from '@phosphor-icons/react';
 import { API_URL } from '../../config';
 
-const DEFAULT_SENDER_EMAIL = 'fajimi.adebayo@sourcelinelimited.com';
+const DEFAULT_SENDER_EMAIL = 'fajimi.adebayo@sourcelineltd.com';
 const DEFAULT_SENDER_NAME = 'Fajimi Adebayo — Sourceline Limited';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 

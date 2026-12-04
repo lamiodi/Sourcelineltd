@@ -640,7 +640,7 @@ const Contact = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-xs text-gray-400 uppercase tracking-wider mb-1.5">Email Us</h3>
-                  <a href="mailto:sourcelineltd@gmail.com" className="font-bold text-secondary group-hover:text-primary transition-colors block">sourcelineltd@gmail.com</a>
+                  <a href="mailto:fajimi.adebayo@sourcelineltd.com" className="font-bold text-secondary group-hover:text-primary transition-colors block break-all">fajimi.adebayo@sourcelineltd.com</a>
                 </div>
               </div>
 
@@ -743,7 +743,7 @@ const Contact = () => {
                 </div>
               </div>
               <div className="mt-6 space-y-2 border-t border-white/10 pt-6">
-                <p className="text-sm text-white/40"><span className="font-bold text-white/60">Email:</span> sourcelineltd@gmail.com</p>
+                <p className="text-sm text-white/40 break-all"><span className="font-bold text-white/60">Email:</span> fajimi.adebayo@sourcelineltd.com</p>
                 <p className="text-sm text-white/40"><span className="font-bold text-white/60">Phone:</span> +234 803 461 8227</p>
               </div>
             </div>

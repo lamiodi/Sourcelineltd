@@ -31,7 +31,7 @@ async function runTests() {
     .get('/api/email/config')
     .set('Authorization', `Bearer ${token}`);
   assert.strictEqual(cfgRes.status, 200);
-  assert.strictEqual(cfgRes.body.senderEmail, 'fajimi.adebayo@sourcelinelimited.com');
+  assert.strictEqual(cfgRes.body.senderEmail, 'fajimi.adebayo@sourcelineltd.com');
 
   // 3. Validation checks
   const badEmailRes = await request(app)
@@ -86,12 +86,12 @@ async function runTests() {
   assert.strictEqual(sendRes.status, 200);
   assert.strictEqual(sendRes.body.success, true);
   assert.strictEqual(sendRes.body.data.id, 're_mock_12345');
-  assert.strictEqual(sendRes.body.data.from, 'fajimi.adebayo@sourcelinelimited.com');
+  assert.strictEqual(sendRes.body.data.from, 'fajimi.adebayo@sourcelineltd.com');
 
   assert.strictEqual(capturedPayloads.length, 1);
   const sentPayload = capturedPayloads[0];
-  assert.ok(sentPayload.from.includes('fajimi.adebayo@sourcelinelimited.com'));
-  assert.strictEqual(sentPayload.replyTo, 'fajimi.adebayo@sourcelinelimited.com');
+  assert.ok(sentPayload.from.includes('fajimi.adebayo@sourcelineltd.com'));
+  assert.strictEqual(sentPayload.replyTo, 'fajimi.adebayo@sourcelineltd.com');
   assert.deepStrictEqual(sentPayload.to, ['client@example.com', 'partner@example.com']);
   assert.deepStrictEqual(sentPayload.cc, ['cc@example.com']);
   assert.strictEqual(sentPayload.subject, 'Survey Quotation Injected');

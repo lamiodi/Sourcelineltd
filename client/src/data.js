@@ -651,7 +651,7 @@ export const principalFaqs = [
   {
     question: 'How can I consult Fajimi Adebayo Suraj about a survey?',
     answer:
-      'Through Sourceline Limited: call or WhatsApp +234 803 461 8227, email sourcelineltd@gmail.com, or submit the ' +
+      'Through Sourceline Limited: call or WhatsApp +234 803 461 8227, email fajimi.adebayo@sourcelineltd.com, or submit the ' +
       'enquiry form on the Contact page. Consultations are booked through the firm’s office.'
   }
 ];

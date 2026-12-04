@@ -243,7 +243,7 @@ const Navbar = () => {
             <a href="tel:+2348034618227" className="text-gray-500 hover:text-primary transition-colors text-[11px] font-semibold flex items-center gap-1">
               <Phone className="h-3 w-3" /> +234 803 461 8227
             </a>
-            <a href="mailto:sourcelineltd@gmail.com" className="text-gray-500 hover:text-primary transition-colors text-[11px] font-semibold flex items-center gap-1">
+            <a href="mailto:fajimi.adebayo@sourcelineltd.com" className="text-gray-500 hover:text-primary transition-colors text-[11px] font-semibold flex items-center gap-1">
               <Mail className="h-3 w-3" /> Email Us
             </a>
           </div>

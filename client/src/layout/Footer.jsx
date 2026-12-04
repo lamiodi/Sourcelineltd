@@ -80,7 +80,7 @@ const Footer = () => {
                 <Phone className="w-4 h-4" />
               </a>
               <a 
-                href="mailto:sourcelineltd@gmail.com" 
+                href="mailto:fajimi.adebayo@sourcelineltd.com" 
                 className="w-9 h-9 rounded-lg bg-white/5 hover:bg-primary/20 hover:text-primary hover:border-primary/40 border border-white/10 flex items-center justify-center text-white/70 transition-all duration-200"
                 title="Email Sourceline Limited"
                 aria-label="Email Sourceline Limited"
@@ -185,8 +185,8 @@ const Footer = () => {
               </div>
               <div className="flex items-center gap-2.5">
                 <EnvelopeSimple className="w-4 h-4 text-primary shrink-0" />
-                <a href="mailto:sourcelineltd@gmail.com" className="hover:text-primary transition-colors text-xs text-white/80">
-                  sourcelineltd@gmail.com
+                <a href="mailto:fajimi.adebayo@sourcelineltd.com" className="hover:text-primary transition-colors text-xs text-white/80 break-all">
+                  fajimi.adebayo@sourcelineltd.com
                 </a>
               </div>
             </div>

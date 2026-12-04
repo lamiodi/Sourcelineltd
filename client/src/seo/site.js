@@ -16,7 +16,7 @@ export const SITE = {
   phone: '+2348034618227',
   phoneDisplay: '+234 803 461 8227',
   whatsapp: 'https://wa.me/2348034618227',
-  email: 'sourcelineltd@gmail.com',
+  email: 'fajimi.adebayo@sourcelineltd.com',
   address: {
     streetAddress: 'Crown Court Terrace, Vintage Estate, behind Mobil Petrol Station',
     addressLocality: 'Sangotedo',

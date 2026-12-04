@@ -9,7 +9,7 @@ const router = express.Router();
 
 const DEFAULT_SENDER_EMAIL =
   (process.env.ADMIN_SENDER_EMAIL && process.env.ADMIN_SENDER_EMAIL.trim()) ||
-  'fajimi.adebayo@sourcelinelimited.com';
+  'fajimi.adebayo@sourcelineltd.com';
 const DEFAULT_SENDER_NAME =
   (process.env.ADMIN_SENDER_NAME && process.env.ADMIN_SENDER_NAME.trim()) ||
   'Fajimi Adebayo — Sourceline Limited';
@@ -149,7 +149,7 @@ router.get('/history', verifyToken, (req, res) => {
 
 /**
  * POST /api/email/send
- * Composes and sends an official email from fajimi.adebayo@sourcelinelimited.com (Admin only).
+ * Composes and sends an official email from fajimi.adebayo@sourcelineltd.com (Admin only).
  */
 router.post('/send', verifyToken, emailSendLimiter, async (req, res) => {
   try {
